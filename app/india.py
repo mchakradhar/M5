@@ -169,7 +169,9 @@ def draw_heartbeats(d):
         ("algos", d.get("algo_ok"), age_str(d.get("algo_age"))),
         ("signal cloud", d.get("sig_ok"), age_str(d.get("sig_age"))),
     ]
-    for k in sorted(s):
+    order = ["vm_start_ok", "vm_login_ok", "basic_vm_ok", "basic_vm_login_ok"]
+    keys = [k for k in order if k in s] + [k for k in sorted(s) if k not in order]
+    for k in keys:
         label = known.get(k)
         if label is None:
             label = k[:-3] if k.endswith("_ok") else k
@@ -347,7 +349,7 @@ def draw_card(a, x, y, w, h):
     if halted:
         ui.rrect_line(x + 1, y + 1, w - 2, h - 2, 8, C["alert"])
 
-    hh = 32
+    hh = 30
     ui.rect(x + 1, y + 1, w - 2, hh, C["panel2"])
     ui.hline(x + 1, y + hh, w - 2, C["line"])
 
@@ -381,7 +383,7 @@ def draw_card(a, x, y, w, h):
                 C["alert"], C["panel"])
         return
 
-    my, mh = y + hh + 6, 42
+    my, mh = y + hh + 4, 40
     ui.font(12)
     ui.text("MARGIN", x + 10, my, C["faint"], C["panel"])
     ui.text("NEXT SIZE", x + w // 2 + 6, my, C["faint"], C["panel"])
@@ -419,46 +421,70 @@ def draw_card(a, x, y, w, h):
     fw = int((w - 20) * min(100, max(0, pct)) / 100)
     ui.rect(x + 10, gy, fw, 6, scol)
 
+    # ---- everything below here is bounds-checked against the card edge.
+    # Five accounts in two rows leaves ~230px per card; without this the
+    # position line draws outside the card and over the row beneath.
+    bot = y + h - 8
     py = gy + 12
+
+    def room():
+        return bot - py
+
     ui.font(18)
-    if halted:
-        ui.text("HALTED by algo - clear exit_failed to resume", x + 10, py,
-                C["alert"], C["panel"])
-        py += ui.fh() + 4
-    atm = a.get("atm", "")
-    if atm:
-        line = atm + ("  exp " + str(a["expiry"]) if a.get("expiry") else "")
-        ui.text(ui.clip(line, w - 20), x + 10, py, C["muted"], C["panel"])
-        py += ui.fh() + 4
+    if halted and room() >= 24:
+        ui.text(ui.clip("HALTED - clear exit_failed to resume", w - 20),
+                x + 10, py, C["alert"], C["panel"])
+        py += 24
 
     pos = a.get("position")
+    # the position is worth more than the contract line, so reserve its space
+    # first and let the contract line go if the card is tight
+    pos_need = 54 if pos else 24
+
+    atm = a.get("atm", "")
+    if atm and room() - pos_need >= 24:
+        line = atm + ("  exp " + str(a["expiry"]) if a.get("expiry") else "")
+        ui.font(18)
+        ui.text(ui.clip(line, w - 20), x + 10, py, C["muted"], C["panel"])
+        py += 24
+
     if pos:
         pl = pos.get("pl", 0)
         try:
             plc = C["growth"] if float(pl) >= 0 else C["sell"]
         except Exception:
             plc = C["muted"]
-        inv_txt = "inv %s%s" % (CUR, pos.get("invested", "0"))
-        if pos.get("qty") is not None:
-            inv_txt = "q%s  %s" % (pos.get("qty"), inv_txt)
-        ui.text(inv_txt, x + 10, py, C["muted"], C["panel"])
-        ui.text_right("%s%%" % pos.get("pct", 0), x + w - 10, py, C["text"], C["panel"])
-        py += ui.fh() + 2
-        ui.font(24)
-        ui.text("P&L %s" % pl, x + 10, py, plc, C["panel"])
-        ui.font(18)
-        ui.text_right("%s > %s" % (pos.get("buy", "-"), pos.get("ltp", "-")),
-                      x + w - 10, py + 6, C["muted"], C["panel"])
-    elif a.get("virtual"):
-        ui.text("virtual position - no real orders", x + 10, py, C["virtual"], C["panel"])
-        py += ui.fh() + 4
-    else:
-        ui.text("flat", x + 10, py, C["faint"], C["panel"])
-        py += ui.fh() + 4
 
-    if pos:
-        py += 30          # the P&L line below sits lower than py tracks
-    draw_card_detail(a, x, py + 8, w, y + h - 8)
+        if room() >= 24:
+            ui.font(18)
+            inv_txt = "inv %s%s" % (CUR, pos.get("invested", "0"))
+            if pos.get("qty") is not None:
+                inv_txt = "q%s  %s" % (pos.get("qty"), inv_txt)
+            ui.text(ui.clip(inv_txt, w - 110), x + 10, py, C["muted"], C["panel"])
+            ui.text_right("%s%%" % pos.get("pct", 0), x + w - 10, py,
+                          C["text"], C["panel"])
+            py += 24
+
+        if room() >= 20:
+            big = room() >= 30
+            ui.font(24 if big else 18)
+            ui.text("P&L %s" % pl, x + 10, py, plc, C["panel"])
+            ui.font(18)
+            ui.text_right("%s > %s" % (pos.get("buy", "-"), pos.get("ltp", "-")),
+                          x + w - 10, py + (6 if big else 0), C["muted"], C["panel"])
+            py += (34 if big else 24)
+
+    elif a.get("virtual"):
+        if room() >= 24:
+            ui.text("virtual position - no real orders", x + 10, py,
+                    C["virtual"], C["panel"])
+            py += 24
+    else:
+        if room() >= 24:
+            ui.text("flat", x + 10, py, C["faint"], C["panel"])
+            py += 24
+
+    draw_card_detail(a, x, py + 6, w, bot)
 
 
 def draw_cards(d, y, bottom):
