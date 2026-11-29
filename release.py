@@ -22,6 +22,7 @@ import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 MANIFEST = os.path.join(ROOT, "manifest.json")
+BUNDLE = os.path.join(ROOT, "bundle.json")
 
 # Shipped to the device. main.py is deliberately absent: it is the recovery
 # file and is only ever installed by cable.
@@ -30,7 +31,7 @@ INCLUDE_FILES = ("ota.py", "wifi_setup.py")
 
 SKIP = {
     "config.py", "config.example.py", "manifest.json", "release.py",
-    "README.md", ".gitignore", "main.py",
+    "README.md", ".gitignore", "main.py", "bundle.json",
 }
 SKIP_EXT = (".pyc", ".pyo", ".md", ".bat", ".sh")
 SKIP_DIRS = {".git", ".venv", "__pycache__", ".stage", ".bak", "old"}
@@ -68,14 +69,17 @@ def compile_check(files):
     """Refuse to ship a file that won't even parse. Cheap insurance against
     pushing a syntax error to a device sitting on a desk somewhere."""
     import py_compile
+    import tempfile
     bad = []
-    for rel in files:
-        if not rel.endswith(".py"):
-            continue
-        try:
-            py_compile.compile(os.path.join(ROOT, rel), doraise=True, cfile=os.devnull)
-        except Exception as e:
-            bad.append("%s: %s" % (rel, e))
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, rel in enumerate(sorted(files)):
+            if not rel.endswith(".py"):
+                continue
+            try:
+                py_compile.compile(os.path.join(ROOT, rel), doraise=True,
+                                   cfile=os.path.join(tmp, "c%d.pyc" % i))
+            except Exception as e:
+                bad.append("%s: %s" % (rel, e))
     return bad
 
 
@@ -129,6 +133,18 @@ def main():
         json.dump(manifest, f, indent=2, sort_keys=True)
         f.write("\n")
     print("wrote manifest.json")
+
+    # bundle.json holds every shipped file's source in one object, so the
+    # device needs a single HTTPS request per update instead of one per file.
+    # The ESP32-C6 radio chokes on rapid consecutive TLS handshakes.
+    bundle = {"version": version, "files": {}}
+    for rel in sorted(files):
+        with open(os.path.join(ROOT, rel), "r", encoding="utf-8") as f:
+            bundle["files"][rel] = f.read()
+    with open(BUNDLE, "w", encoding="utf-8") as f:
+        json.dump(bundle, f, sort_keys=True)
+        f.write("\n")
+    print("wrote bundle.json (%d KB)" % (os.path.getsize(BUNDLE) // 1024))
 
     if run(["git", "add", "-A"]) == 0 and \
        run(["git", "commit", "-m", "release %s" % version]) == 0 and push:

@@ -17,6 +17,7 @@
 # =============================================================================
 
 import os
+import gc
 import json
 import time
 import machine
@@ -162,10 +163,19 @@ def check_and_install(config):
 
     headers = _headers(config)
 
-    try:
-        raw = _get(_raw_url(config, "manifest.json"), headers)
-        manifest = json.loads(raw)
-    except Exception as e:
+    manifest = None
+    e = None
+    for attempt in range(3):
+        try:
+            raw = _get(_raw_url(config, "manifest.json"), headers)
+            manifest = json.loads(raw)
+            e = None
+            break
+        except Exception as exc:
+            e = exc
+            gc.collect()
+            time.sleep(2)
+    if manifest is None:
         msg = str(e)
         _p("manifest unreachable: %s" % msg)
         if "401" in msg or "403" in msg or "404" in msg:
@@ -190,23 +200,47 @@ def check_and_install(config):
     _notify("updating %s → %s" % (local, remote))
 
     # ---- 1. stage everything
+    #
+    # One request for the whole release, not one per file. The ESP32-C6 that
+    # does the radio work cannot cope with nine TLS handshakes back to back --
+    # that is what produced "[Errno 19] ENODEV" partway through the first
+    # install. bundle.json carries every file's source as one JSON object.
     _rmtree(STAGE)
     try:
         os.mkdir(STAGE)
     except OSError:
         pass
 
+    bundle = None
+    for attempt in range(3):
+        try:
+            raw = _get(_raw_url(config, "bundle.json"), headers)
+            bundle = json.loads(raw)
+            break
+        except Exception as e:
+            _p("bundle attempt %d failed: %s" % (attempt + 1, e))
+            gc.collect()
+            time.sleep(2 * (attempt + 1))
+    if bundle is None:
+        _p("bundle unreachable -- leaving current version in place")
+        _rmtree(STAGE)
+        return False
+
+    contents = bundle.get("files", {})
     staged = []
     for path, meta in files.items():
         want = meta.get("sha256") if isinstance(meta, dict) else meta
+        if path not in contents:
+            _p("bundle is missing %s" % path)
+            _rmtree(STAGE)
+            return False
         dest = STAGE + "/" + path.lstrip("/")
         _mkdirs(dest)
         try:
-            data = _get(_raw_url(config, path), headers, binary=True)
             with open(dest, "wb") as f:
-                f.write(data)
+                f.write(contents[path].encode("utf-8"))
         except Exception as e:
-            _p("download failed %s: %s" % (path, e))
+            _p("write failed %s: %s" % (path, e))
             _rmtree(STAGE)
             return False
 
@@ -216,6 +250,9 @@ def check_and_install(config):
             _rmtree(STAGE)
             return False
         staged.append(path)
+
+    del bundle, contents
+    gc.collect()
 
     # ---- 2. back up what we're about to replace
     _rmtree(BACKUP)

@@ -54,8 +54,8 @@ def _draw(remaining, choice, reason, clock_txt):
     py, ph = 130, 380
 
     panels = (
-        ("india", "INDIA", "NIFTY 50 · Ladder Room", pad),
-        ("us", "US", "QQQ · TSLA", pad + pw + gap),
+        ("india", "INDIA", "NIFTY 50  |  Ladder Room", pad),
+        ("us", "US", "QQQ  |  TSLA", pad + pw + gap),
     )
 
     for key, title, sub, x in panels:
@@ -80,7 +80,7 @@ def _draw(remaining, choice, reason, clock_txt):
     ui.text_center("starting in %ds" % remaining, ui.W // 2, py + ph + 70,
                    C["text"], C["bg"])
     ui.font(18)
-    ui.text_center("tap a panel to choose · bottom-left for Wi-Fi · bottom-right to reboot",
+    ui.text_center("tap a panel to choose   |   bottom-left for Wi-Fi   |   bottom-right to reboot",
                    ui.W // 2, ui.H - 26, C["faint"], C["bg"])
     ui.end()
 

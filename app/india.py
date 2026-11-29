@@ -274,7 +274,7 @@ def draw_footer(stamp, fails, err):
     if fails:
         ui.text("FETCH FAIL x%d  %s" % (fails, err), pad, y + 3, C["alert"], C["bg"])
     else:
-        ui.text("updated %s  ·  tap header for home" % stamp, pad, y + 3,
+        ui.text("updated %s   |   tap header for home" % stamp, pad, y + 3,
                 C["faint"], C["bg"])
     try:
         import network
