@@ -242,6 +242,14 @@ def main():
         import app.home as home
         # clear the counter once the app has proven it can stay up
         home.run(settle_ms=SETTLE_SEC * 1000, on_settled=lambda: _set_crashes(0))
+    except KeyboardInterrupt:
+        # Ctrl-C at the REPL is not a crash. KeyboardInterrupt derives from
+        # BaseException, so it slips past the handler below; without this the
+        # counter stays incremented and three debugging sessions would trigger
+        # a rollback of a perfectly good release.
+        _set_crashes(0)
+        _p("interrupted at the REPL -- crash counter cleared")
+        raise
     except Exception as e:
         _p("app crashed: %s" % e)
         if time.ticks_diff(time.ticks_ms(), started) > SETTLE_SEC * 1000:
