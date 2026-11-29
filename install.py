@@ -5,7 +5,7 @@ install.py  --  one-time cable install, and the recovery path.
 Uses mpremote (already in your .venv). Run from the repo root:
 
     .venv\\Scripts\\python.exe install.py COM7            # full install
-    .venv\\Scripts\\python.exe install.py COM7 --boot     # boot.py only
+    .venv\\Scripts\\python.exe install.py COM7 --main     # main.py only
     .venv\\Scripts\\python.exe install.py COM7 --wipe     # clear OTA state too
 
 Find the port with:  .venv\\Scripts\\python.exe -m serial.tools.list_ports
@@ -20,13 +20,16 @@ import sys
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
-CORE = ["boot.py", "ota.py", "wifi_setup.py"]
+CORE = ["main.py", "ota.py", "wifi_setup.py"]
 APP = ["app/__init__.py", "app/ui.py", "app/net.py",
        "app/home.py", "app/india.py", "app/us.py"]
 
 
 def mp(port, *args):
-    cmd = [sys.executable, "-m", "mpremote", "connect", port] + list(args)
+    # "resume" attaches without resetting -- without it the UIFlow
+    # launcher restarts, takes the REPL, and mpremote times out with
+    # "could not enter raw repl"
+    cmd = [sys.executable, "-m", "mpremote", "connect", port, "resume"] + list(args)
     print("  $", " ".join(cmd[3:]))
     return subprocess.run(cmd, cwd=ROOT).returncode
 
@@ -36,7 +39,7 @@ def main():
         print(__doc__)
         return 1
     port = sys.argv[1]
-    boot_only = "--boot" in sys.argv
+    boot_only = "--main" in sys.argv
     wipe = "--wipe" in sys.argv
 
     if not os.path.exists(os.path.join(ROOT, "config.py")):
@@ -48,8 +51,8 @@ def main():
     print("installing to %s" % port)
 
     if boot_only:
-        mp(port, "fs", "cp", "boot.py", ":boot.py")
-        print("\nboot.py replaced. Power cycle the device.")
+        mp(port, "fs", "cp", "main.py", ":main.py")
+        print("\nmain.py replaced. Power cycle the device.")
         return 0
 
     if wipe:

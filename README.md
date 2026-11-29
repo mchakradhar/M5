@@ -20,7 +20,7 @@ the point: the device can travel.
 
 | File | Ships OTA? | Notes |
 | --- | --- | --- |
-| `boot.py` | **no** | Recovery file. Installed by cable only, so a bad push can't kill it. |
+| `main.py` | **no** | Recovery file, in UIFlow2's user-program slot. Cable only, so a bad push can't kill it. |
 | `config.py` | **no** | Your Wi-Fi, repo URL, dashboard URLs. Lives only on the device. |
 | `ota.py` | yes | Manifest check, verify, install, rollback |
 | `wifi_setup.py` | yes | On-screen network picker + keyboard |
@@ -34,7 +34,7 @@ the point: the device can travel.
 
 ```
 copy config.example.py config.py      # then fill it in
-.venv\Scripts\python.exe install.py COM7
+.venv\Scripts\python.exe install.py COM10
 ```
 
 Find the port with `.venv\Scripts\python.exe -m serial.tools.list_ports`.
@@ -57,7 +57,10 @@ previous version automatically. Nothing for you to do.
 Safe mode skips the app and runs only Wi-Fi + OTA, so a fixed version can
 still arrive over the air.
 
-**Totally stuck** → cable, then `install.py COM7 --wipe`.
+**Totally stuck** → cable, then `install.py COM10 --wipe`.
+
+**Really totally stuck** → HOLD the power button for BOOT mode and
+reflash UIFlow2 with M5Burner. The chip is always reachable this way.
 
 ## On-screen controls
 

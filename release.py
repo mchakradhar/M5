@@ -23,14 +23,14 @@ import time
 ROOT = os.path.dirname(os.path.abspath(__file__))
 MANIFEST = os.path.join(ROOT, "manifest.json")
 
-# Shipped to the device. boot.py is deliberately absent: it is the recovery
+# Shipped to the device. main.py is deliberately absent: it is the recovery
 # file and is only ever installed by cable.
 INCLUDE_DIRS = ("app",)
 INCLUDE_FILES = ("ota.py", "wifi_setup.py")
 
 SKIP = {
     "config.py", "config.example.py", "manifest.json", "release.py",
-    "README.md", ".gitignore", "boot.py",
+    "README.md", ".gitignore", "main.py",
 }
 SKIP_EXT = (".pyc", ".pyo", ".md", ".bat", ".sh")
 SKIP_DIRS = {".git", ".venv", "__pycache__", ".stage", ".bak", "old"}

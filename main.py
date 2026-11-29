@@ -1,8 +1,13 @@
 # =============================================================================
-# boot.py  --  THE ONE FILE OTA NEVER TOUCHES
+# main.py  --  THE ONE FILE OTA NEVER TOUCHES
 #
 # Keep it small and keep it boring. If everything else on the device is
 # broken, this file is what lets us recover without a cable.
+#
+# Lives in UIFlow2's user-program slot (main.py), NOT boot.py -- the
+# firmware's own boot chain stays untouched, so M5Burner and the Web IDE
+# remain a working fallback no matter what we ship. Device recovery of last
+# resort: HOLD the power button for BOOT mode, then reflash.
 #
 # Responsibilities, in order:
 #   1. bring up the screen
