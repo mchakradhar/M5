@@ -1,5 +1,5 @@
 {
-  "built": "2026-11-29 20:54:32",
+  "built": "2026-11-29 21:04:58",
   "files": {
     "app/__init__.py": {
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -10,8 +10,8 @@
       "size": 5592
     },
     "app/india.py": {
-      "sha256": "72c361f1e2b6fa4045d3c09b7cc523f3e64cb8bf4c79dfd3696b610eb0a78799",
-      "size": 16745
+      "sha256": "519aaebe696b7835c06fc80c4a2474159b57f855f6897833ae79514f3233413f",
+      "size": 21714
     },
     "app/net.py": {
       "sha256": "c977502b43db444a4e524fcc58d6affbf7c884759eb5859dd780d552a78aa192",
@@ -22,8 +22,8 @@
       "size": 6841
     },
     "app/us.py": {
-      "sha256": "0a4a12366109b4cccf67848ed311c44929e29fd0cc5f4ab8d63f028dd63ec3f5",
-      "size": 3264
+      "sha256": "23b3f094269fad797cf30b6823ca980a7c4d4020b74e5e2f0eb3ffccd0183f53",
+      "size": 3267
     },
     "ota.py": {
       "sha256": "3c03b23803d8018727f7c8353d81cc38d09c594c6920dc43d60ee9b7ad16fa9d",
@@ -34,5 +34,5 @@
       "size": 8401
     }
   },
-  "version": "2026.11.29.2054"
+  "version": "2026.11.29.2104"
 }

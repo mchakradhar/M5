@@ -55,6 +55,23 @@ def fmt_num(v, dp=0):
     return ("-" + out) if neg else out
 
 
+def unfmt(v):
+    """'22,772' / '$1,027' -> 22772.0. The India feed sends *_raw numbers; the
+    US feed sends only the display strings, so totals fall back to parsing."""
+    if v is None:
+        return 0.0
+    if isinstance(v, (int, float)):
+        return float(v)
+    out = ""
+    for ch in str(v):
+        if ch.isdigit() or ch in ".-":
+            out += ch
+    try:
+        return float(out) if out not in ("", "-", ".", "-.") else 0.0
+    except Exception:
+        return 0.0
+
+
 def compute_totals(d):
     """/livedata2/ sends per-account *_raw numbers but no totals object, so the
     book-level figures are summed here. If a future server build does send
@@ -66,20 +83,23 @@ def compute_totals(d):
     if not accounts:
         return None
 
-    def ssum(key, src=None):
+    def ssum(key, src=None, fallback=None, fb_src=None):
         t = 0.0
         for a in accounts:
             o = a.get(src) if src else a
-            if isinstance(o, dict):
-                try:
-                    t += float(o.get(key) or 0)
-                except Exception:
-                    pass
+            if not isinstance(o, dict):
+                continue
+            if key in o and o[key] is not None:
+                t += unfmt(o[key])
+            elif fallback:
+                f = a.get(fb_src) if fb_src else a
+                if isinstance(f, dict):
+                    t += unfmt(f.get(fallback))
         return t
 
-    margin = ssum("margin_raw")
-    invested = ssum("invested_raw")
-    pl = ssum("pl_raw")
+    margin = ssum("margin_raw", fallback="margin")
+    invested = ssum("invested_raw", fallback="invested", fb_src="position")
+    pl = ssum("pl_raw", fallback="pl", fb_src="position")
 
     t = {
         "margin": fmt_num(margin),
@@ -138,14 +158,23 @@ def draw_heartbeats(d):
     if not d:
         return
     s = d.get("system", {}) or {}
-    items = (
+    # labels for the keys the India feed sends; anything else is derived, so a
+    # different market's system dict renders correctly instead of showing
+    # four dead India dots
+    known = {
+        "vm_start_ok": "VM Z start", "vm_login_ok": "VM Z login",
+        "basic_vm_ok": "VM D start", "basic_vm_login_ok": "VM D login",
+    }
+    items = [
         ("algos", d.get("algo_ok"), age_str(d.get("algo_age"))),
         ("signal cloud", d.get("sig_ok"), age_str(d.get("sig_age"))),
-        ("VM Z start", s.get("vm_start_ok"), ""),
-        ("VM Z login", s.get("vm_login_ok"), ""),
-        ("VM D start", s.get("basic_vm_ok"), ""),
-        ("VM D login", s.get("basic_vm_login_ok"), ""),
-    )
+    ]
+    for k in sorted(s):
+        label = known.get(k)
+        if label is None:
+            label = k[:-3] if k.endswith("_ok") else k
+            label = label.replace("_", " ")
+        items.append((label, s.get(k), ""))
     ui.font(18)
     x = pad
     ty = y + (h - ui.fh()) // 2
@@ -188,7 +217,7 @@ def draw_signals(d, y):
     ui.font(12)
     hy = y + 1 + (SIG_HEAD - ui.fh()) // 2
     cell("FEED", c_feed, hy, C["faint"], C["panel2"])
-    cell("SIGNAL", c_name, hy, C["faint"], C["panel2"])
+    cell("STRATEGY", c_name, hy, C["faint"], C["panel2"])
     cell(SIGNAL_COL, c_val, hy, C["faint"], C["panel2"])
     ui.text_right("AGE", c_age_r, hy, C["faint"], C["panel2"])
 
@@ -211,8 +240,14 @@ def draw_signals(d, y):
         val = str(row.get("value", "?"))
         vcol = (C["buy"] if val == "BUY" else C["sell"] if val == "SELL"
                 else C["alert"] if val == "ERR" else C["muted"])
+        vx = c_val[0]
+        sym = row.get("symbol")
+        if sym:
+            ui.font(18)
+            ui.text(str(sym), vx, mid - ui.fh() // 2, C["muted"], C["panel"])
+            vx += 86
         ui.font(24)
-        ui.text(val, c_val[0], mid - ui.fh() // 2, vcol, C["panel"])
+        ui.text(val, vx, mid - ui.fh() // 2, vcol, C["panel"])
 
         ry += SIG_ROW
 
@@ -220,6 +255,86 @@ def draw_signals(d, y):
         ui.font(18)
         ui.text("no signal rows", c_feed[0], ry + 6, C["faint"], C["panel"])
     return h
+
+
+def detail_pairs(a):
+    """Everything useful the feed sends that the compact card has no room for.
+    Only keys actually present are returned, so India and US cards each show
+    what their own endpoint provides."""
+    out = []
+    fl = a.get("flags") if isinstance(a.get("flags"), dict) else {}
+    bk = a.get("bank") if isinstance(a.get("bank"), dict) else {}
+
+    if a.get("sizing"):
+        out.append(("sizing", str(a["sizing"])))
+    if fl.get("signal"):
+        age = fl.get("signal_age_min")
+        out.append(("signal", "%s%s" % (fl["signal"],
+                                        "  %sm" % int(age) if age is not None else "")))
+    if fl.get("position_age_min") is not None:
+        out.append(("pos age", "%sm" % int(fl["position_age_min"])))
+    if fl.get("base_allocation"):
+        out.append(("base size", CUR + str(fl["base_allocation"])))
+    if fl.get("phantom"):
+        out.append(("phantom", str(fl["phantom"])))
+    if fl.get("pending") or fl.get("signal_pending"):
+        out.append(("pending", str(fl.get("pending") or fl.get("signal_pending"))))
+    if fl.get("skip_left"):
+        out.append(("skips left", str(fl["skip_left"])))
+    if fl.get("hold_min") is not None:
+        out.append(("min hold", "%sm" % int(fl["hold_min"])))
+
+    if bk.get("week"):
+        out.append(("week", str(bk["week"])))
+    if bk.get("this_week"):
+        out.append(("this week", CUR + str(bk["this_week"])))
+    if bk.get("weekly_pct") is not None:
+        out.append(("weekly %", "%s%%" % bk["weekly_pct"]))
+    if bk.get("to_be_banked"):
+        out.append(("to bank", CUR + str(bk["to_be_banked"])))
+    if bk.get("trading_money"):
+        out.append(("trading", CUR + str(bk["trading_money"])))
+    if bk.get("withdrawable"):
+        out.append(("withdrawable", CUR + str(bk["withdrawable"])))
+    if bk.get("cap"):
+        out.append(("cap", CUR + str(bk["cap"])))
+    if bk.get("assigned_total"):
+        out.append(("assigned", CUR + str(bk["assigned_total"])))
+    if bk.get("withdrawn_total"):
+        out.append(("withdrawn", CUR + str(bk["withdrawn_total"])))
+    if bk.get("last_event"):
+        out.append(("last event", str(bk["last_event"])))
+    if bk.get("reseed_needed"):
+        out.append(("RESEED", CUR + str(bk.get("reseed_amount", "-"))))
+    return out
+
+
+def draw_card_detail(a, x, y, w, bottom):
+    """Two-column label/value list filling the bottom of a roomy card."""
+    C = ui.C
+    pairs = detail_pairs(a)
+    if not pairs or bottom - y < 46:
+        return
+
+    ui.hline(x + 10, y, w - 20, C["line"])
+    y += 8
+
+    cols = 2 if w >= 420 else 1
+    colw = (w - 20 - (cols - 1) * 14) // cols
+    rowh = 26
+    per_col = max(1, (bottom - y) // rowh)
+    shown = pairs[:per_col * cols]
+
+    for i, (label, value) in enumerate(shown):
+        cx = x + 10 + (i % cols) * (colw + 14)
+        cy = y + (i // cols) * rowh
+        if cy + rowh > bottom:
+            break
+        ui.font(12)
+        ui.text(label, cx, cy + 2, C["faint"], C["panel"])
+        ui.font(18)
+        col = C["alert"] if label == "RESEED" else C["text"]
+        ui.text_right(ui.clip(value, colw - 100), cx + colw, cy, col, C["panel"])
 
 
 def draw_card(a, x, y, w, h):
@@ -336,8 +451,14 @@ def draw_card(a, x, y, w, h):
                       x + w - 10, py + 6, C["muted"], C["panel"])
     elif a.get("virtual"):
         ui.text("virtual position - no real orders", x + 10, py, C["virtual"], C["panel"])
+        py += ui.fh() + 4
     else:
         ui.text("flat", x + 10, py, C["faint"], C["panel"])
+        py += ui.fh() + 4
+
+    if pos:
+        py += 30          # the P&L line below sits lower than py tracks
+    draw_card_detail(a, x, py + 8, w, y + h - 8)
 
 
 def draw_cards(d, y, bottom):
@@ -350,9 +471,12 @@ def draw_cards(d, y, bottom):
         return
 
     cols = 3 if ui.W >= 1100 else 2 if ui.W >= 700 else 1
+    cols = min(cols, len(accounts))
     rows = (len(accounts) + cols - 1) // cols
     cw = (ui.W - 2 * pad - (cols - 1) * gap) // cols
     ch = (avail_h - (rows - 1) * gap) // rows
+    # no cap: a short book gets taller cards, and draw_card fills the extra
+    # room with a detail block
 
     for i, a in enumerate(accounts):
         cx = pad + (i % cols) * (cw + gap)
@@ -378,22 +502,22 @@ def draw_totals(t, y):
     ui.rrect_fill(pad, y, w, TOT_H, 8, C["panel2"])
     ui.rrect_line(pad, y, w, TOT_H, 8, C["line"])
 
-    cells = [("MARGIN", "Rs " + str(t.get("margin", "-")), C["text"])]
+    cells = [("MARGIN", CUR + str(t.get("margin", "-")), C["text"])]
     if t.get("invested") is not None:
-        cells.append(("INVESTED", "Rs " + str(t.get("invested", "-")), C["text"]))
+        cells.append(("INVESTED", CUR + str(t.get("invested", "-")), C["text"]))
 
     pl = t.get("pl")
     try:
         plc = C["growth"] if float(pl) >= 0 else C["sell"]
     except Exception:
         plc = C["text"]
-    cells.append(("OPEN P&L", "Rs " + str(t.get("pl_fmt", pl if pl is not None else "-")), plc))
+    cells.append(("OPEN P&L", CUR + str(t.get("pl_fmt", pl if pl is not None else "-")), plc))
 
     if t.get("equity") is not None:
-        cells.append(("EQUITY", "Rs " + str(t["equity"]), C["text"]))
+        cells.append(("EQUITY", CUR + str(t["equity"]), C["text"]))
     if t.get("has_bank"):
-        cells.append(("TO BANK", "Rs " + str(t.get("to_be_banked", "-")), C["deesc"]))
-        cells.append(("TRADING", "Rs " + str(t.get("trading_money", "-")), C["muted"]))
+        cells.append(("TO BANK", CUR + str(t.get("to_be_banked", "-")), C["deesc"]))
+        cells.append(("TRADING", CUR + str(t.get("trading_money", "-")), C["muted"]))
 
     n = t.get("n_accounts")
     if n is not None:
@@ -441,6 +565,9 @@ def render(d, stamp, fails, err):
         draw_header(d)
         draw_heartbeats(d)
         sy = SIG_Y
+        # clear the gap under the heartbeats; without this the boot splash
+        # title survives behind the signal panel
+        ui.rect(0, HB_Y + HB_H, ui.W, sy - (HB_Y + HB_H), ui.C["bg"])
         sh = draw_signals(d, sy)
 
         footer_top = ui.H - 22

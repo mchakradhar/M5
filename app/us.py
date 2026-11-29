@@ -60,7 +60,7 @@ def run():
     india.TITLE = "US Ladder Room"
     india.CUR = "$"
     india.TZ = "ET"
-    india.SIGNAL_COL = "SIGNAL"
+    india.SIGNAL_COL = "DIRECTION"
 
     cfg = config.US
     try:
