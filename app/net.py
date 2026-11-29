@@ -63,6 +63,51 @@ def ntp_sync(host="pool.ntp.org", force=False, min_interval_s=21600):
         return False
 
 
+# -----------------------------------------------------------------------------
+# US daylight saving
+#
+# EST is UTC-5, EDT is UTC-4. The switch is the second Sunday in March at
+# 07:00 UTC and the first Sunday in November at 06:00 UTC. India has no DST,
+# so INDIA_TZ_OFFSET stays a constant.
+# -----------------------------------------------------------------------------
+def _dow(y, m, d):
+    """Sakamoto: 0 = Sunday. Avoids time.mktime, whose epoch varies by port."""
+    t = (0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4)
+    if m < 3:
+        y -= 1
+    return (y + y // 4 - y // 100 + y // 400 + t[m - 1] + d) % 7
+
+
+def _nth_sunday(year, month, first_day):
+    for d in range(first_day, first_day + 7):
+        if _dow(year, month, d) == 0:
+            return d
+    return first_day
+
+
+def us_dst_active(t=None):
+    """t is a UTC time tuple; defaults to now (the RTC is set to UTC by NTP)."""
+    if t is None:
+        t = time.gmtime()
+    y, mo, d, h = t[0], t[1], t[2], t[3]
+    start = _nth_sunday(y, 3, 8)     # second Sunday in March
+    end = _nth_sunday(y, 11, 1)      # first Sunday in November
+
+    if mo < 3 or mo > 11:
+        return False
+    if 3 < mo < 11:
+        return True
+    if mo == 3:
+        return d > start or (d == start and h >= 7)
+    return d < end or (d == end and h < 6)
+
+
+def ny_offset(config):
+    if getattr(config, "NY_TZ_AUTO_DST", True):
+        return -4 * 3600 if us_dst_active() else -5 * 3600
+    return config.NY_TZ_OFFSET
+
+
 def local_tuple(offset_s):
     return time.localtime(time.time() + offset_s)
 
@@ -97,7 +142,7 @@ def which_market(config):
         it = local_tuple(config.INDIA_TZ_OFFSET)
         if market_open(it, config.INDIA_OPEN, config.INDIA_CLOSE):
             return "india"
-        ut = local_tuple(config.NY_TZ_OFFSET)
+        ut = local_tuple(ny_offset(config))
         if market_open(ut, config.US_OPEN, config.US_CLOSE):
             return "us"
     except Exception as e:

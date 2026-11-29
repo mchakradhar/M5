@@ -27,7 +27,7 @@ def _auto_choice():
     # neither open -- say which is next, then fall back to the default
     try:
         it = net.local_tuple(config.INDIA_TZ_OFFSET)
-        ut = net.local_tuple(config.NY_TZ_OFFSET)
+        ut = net.local_tuple(net.ny_offset(config))
         di = net.minutes_until_open(it, config.INDIA_OPEN)
         du = net.minutes_until_open(ut, config.US_OPEN)
         nxt = "india" if di <= du else "us"

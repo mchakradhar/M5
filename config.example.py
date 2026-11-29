@@ -58,10 +58,13 @@ US = {
 }
 
 # --- Market hours, for the home screen's auto-pick -------------------------
-# Offsets in seconds from UTC. NY is -5 standard / -4 daylight; set it when
-# the US clocks change, or leave it and accept an hour's drift in the auto-pick.
+# India has no DST, so its offset is constant.
 INDIA_TZ_OFFSET = 19800
-NY_TZ_OFFSET    = -18000
+
+# New York is handled automatically: second Sunday in March to first Sunday
+# in November. Set NY_TZ_AUTO_DST = False to pin NY_TZ_OFFSET yourself.
+NY_TZ_AUTO_DST  = True
+NY_TZ_OFFSET    = -18000        # only used when NY_TZ_AUTO_DST is False
 
 INDIA_OPEN  = (9, 15)
 INDIA_CLOSE = (15, 30)
