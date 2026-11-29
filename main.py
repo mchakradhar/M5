@@ -189,13 +189,21 @@ def main():
     if crashes >= MAX_CRASHES:
         _p("crash loop (%d) -- rolling back" % crashes)
         _screen("crash loop detected\nrolling back", 0xE3A93D)
+        restored = False
         try:
             import ota
-            ota.rollback()
+            bad = ota.local_version()
+            restored = ota.rollback()
+            if bad and restored:
+                # otherwise the OTA check below reinstalls the same release
+                # and the loop starts again
+                ota.mark_bad(bad)
         except Exception as e:
             _p("rollback failed %s" % e)
         _set_crashes(0)
-        SAFE = True
+        # a successful rollback means there is a known-good build to run;
+        # only halt in safe mode when there was nothing to restore
+        SAFE = not restored
     else:
         SAFE = SAFE_MODE
 

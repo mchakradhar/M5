@@ -1,5 +1,5 @@
 {
-  "built": "2026-11-29 22:46:00",
+  "built": "2026-11-29 22:52:44",
   "files": {
     "app/__init__.py": {
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -30,13 +30,13 @@
       "size": 3267
     },
     "ota.py": {
-      "sha256": "2b1086f377fb2ebb7dd7928e30fe566130a492daad0ada16989fe1a3723749bc",
-      "size": 11810
+      "sha256": "fbcf4c7b95cfbfc6492054dd60a68360d89d8052e9c9ce979a24dcea32bdb2b3",
+      "size": 12557
     },
     "wifi_setup.py": {
       "sha256": "6410c7df73cfe184ec224d0607e0530b1a672d69332b378abcf36211fe7dddbd",
       "size": 9195
     }
   },
-  "version": "2026.11.29.2246"
+  "version": "2026.11.29.2252"
 }

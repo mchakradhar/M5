@@ -74,6 +74,7 @@ def _p_(path):
 STAGE = _p_(".stage")
 BACKUP = _p_(".bak")
 VERSION_FILE = _p_("version.txt")
+BAD_FILE = _p_("bad_version.txt")
 
 
 def _p(msg):
@@ -174,6 +175,31 @@ def _sha256(path):
         return None
 
 
+def bad_version():
+    """A release that crash-looped and was rolled back. Never reinstalled."""
+    try:
+        with open(BAD_FILE) as f:
+            return f.read().strip()
+    except Exception:
+        return ""
+
+
+def mark_bad(v):
+    try:
+        with open(BAD_FILE, "w") as f:
+            f.write(str(v))
+        _p("quarantined %s" % v)
+    except Exception as e:
+        _p("could not quarantine: %s" % e)
+
+
+def clear_bad():
+    try:
+        os.remove(BAD_FILE)
+    except Exception:
+        pass
+
+
 def local_version():
     try:
         with open(VERSION_FILE) as f:
@@ -260,6 +286,12 @@ def check_and_install(config):
     if remote == local:
         LAST_ERROR = ""
         _p("up to date (%s)" % local)
+        return False
+
+    bad = bad_version()
+    if remote == bad:
+        LAST_ERROR = "quarantined %s" % remote
+        _p("%s crash-looped before; waiting for a newer release" % remote)
         return False
 
     files = manifest.get("files", {})
@@ -370,6 +402,7 @@ def check_and_install(config):
     except Exception:
         pass
 
+    clear_bad()
     _p("installed %s -- resetting" % remote)
     _notify("installed %s" % remote)
     time.sleep(1)
