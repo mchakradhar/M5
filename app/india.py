@@ -267,8 +267,15 @@ def detail_pairs(a):
     fl = a.get("flags") if isinstance(a.get("flags"), dict) else {}
     bk = a.get("bank") if isinstance(a.get("bank"), dict) else {}
 
-    if a.get("sizing"):
-        out.append(("sizing", str(a["sizing"])))
+    if a.get("strategy"):
+        out.append(("strategy", str(a["strategy"])))
+    if a.get("allocation"):
+        out.append(("next size", CUR + str(a["allocation"])))
+    pos = a.get("position") if isinstance(a.get("position"), dict) else {}
+    if pos.get("pct") is not None:
+        out.append(("return", "%s%%" % pos["pct"]))
+    if pos.get("buy") is not None and pos.get("ltp") is not None:
+        out.append(("buy > ltp", "%s > %s" % (pos["buy"], pos["ltp"])))
     if fl.get("signal"):
         age = fl.get("signal_age_min")
         out.append(("signal", "%s%s" % (fl["signal"],
@@ -384,13 +391,23 @@ def draw_card(a, x, y, w, h):
         return
 
     my, mh = y + hh + 4, 40
+
+    # P&L replaces NEXT SIZE here: open P&L when there is a position, the
+    # account-level pl_raw otherwise (which is 0 when flat)
+    pos = a.get("position")
+    pl_val = pos.get("pl") if isinstance(pos, dict) else a.get("pl_raw")
+    try:
+        plc = C["growth"] if float(pl_val or 0) >= 0 else C["sell"]
+    except Exception:
+        plc = C["text"]
+    pl_txt = CUR + fmt_num(pl_val) if pl_val is not None else "-"
+
     ui.font(12)
     ui.text("MARGIN", x + 10, my, C["faint"], C["panel"])
-    ui.text("NEXT SIZE", x + w // 2 + 6, my, C["faint"], C["panel"])
+    ui.text("P&L", x + w // 2 + 6, my, C["faint"], C["panel"])
     ui.font(24)
     ui.text(CUR + str(a.get("margin", "0")), x + 10, my + 15, C["text"], C["panel"])
-    ui.text(CUR + str(a.get("allocation", "0")), x + w // 2 + 6, my + 15,
-            C["text"], C["panel"])
+    ui.text(pl_txt, x + w // 2 + 6, my + 15, plc, C["panel"])
     ui.hline(x + 1, my + mh + 2, w - 2, C["line"])
 
     cy = my + mh + 10
@@ -412,6 +429,14 @@ def draw_card(a, x, y, w, h):
         ui.rrect_fill(cx, cy, ui.tw(tsl_txt) + 18, 22, 4, C["growth"])
         ui.text(tsl_txt, cx + 9, cy + 4, C["bg"], C["growth"])
 
+    sz = a.get("sizing")
+    if sz and str(sz).upper() != str(st).upper():
+        ui.font(12)
+        sw = ui.tw(str(sz)) + 18
+        if cx + sw < x + w - 110:
+            ui.rrect_line(cx, cy, sw, 22, 4, C["muted"])
+            ui.text(str(sz), cx + 9, cy + 4, C["muted"], C["panel"])
+
     ui.font(18)
     ui.text_right("MV %s" % a.get("mv", 0), x + w - 10, cy + 1, C["muted"], C["panel"])
 
@@ -421,9 +446,9 @@ def draw_card(a, x, y, w, h):
     fw = int((w - 20) * min(100, max(0, pct)) / 100)
     ui.rect(x + 10, gy, fw, 6, scol)
 
-    # ---- everything below here is bounds-checked against the card edge.
-    # Five accounts in two rows leaves ~230px per card; without this the
-    # position line draws outside the card and over the row beneath.
+    # ---- bounds-checked against the card edge: five accounts in two rows
+    # leaves ~230px per card, and without this the content draws over the
+    # row beneath.
     bot = y + h - 8
     py = gy + 12
 
@@ -436,53 +461,18 @@ def draw_card(a, x, y, w, h):
                 x + 10, py, C["alert"], C["panel"])
         py += 24
 
-    pos = a.get("position")
-    # the position is worth more than the contract line, so reserve its space
-    # first and let the contract line go if the card is tight
-    pos_need = 54 if pos else 24
-
     atm = a.get("atm", "")
-    if atm and room() - pos_need >= 24:
+    if atm and room() >= 24:
         line = atm + ("  exp " + str(a["expiry"]) if a.get("expiry") else "")
-        ui.font(18)
         ui.text(ui.clip(line, w - 20), x + 10, py, C["muted"], C["panel"])
         py += 24
-
-    if pos:
-        pl = pos.get("pl", 0)
-        try:
-            plc = C["growth"] if float(pl) >= 0 else C["sell"]
-        except Exception:
-            plc = C["muted"]
-
-        if room() >= 24:
-            ui.font(18)
-            inv_txt = "inv %s%s" % (CUR, pos.get("invested", "0"))
-            if pos.get("qty") is not None:
-                inv_txt = "q%s  %s" % (pos.get("qty"), inv_txt)
-            ui.text(ui.clip(inv_txt, w - 110), x + 10, py, C["muted"], C["panel"])
-            ui.text_right("%s%%" % pos.get("pct", 0), x + w - 10, py,
-                          C["text"], C["panel"])
-            py += 24
-
-        if room() >= 20:
-            big = room() >= 30
-            ui.font(24 if big else 18)
-            ui.text("P&L %s" % pl, x + 10, py, plc, C["panel"])
-            ui.font(18)
-            ui.text_right("%s > %s" % (pos.get("buy", "-"), pos.get("ltp", "-")),
-                          x + w - 10, py + (6 if big else 0), C["muted"], C["panel"])
-            py += (34 if big else 24)
-
-    elif a.get("virtual"):
-        if room() >= 24:
+    elif not atm and room() >= 24:
+        if a.get("virtual"):
             ui.text("virtual position - no real orders", x + 10, py,
                     C["virtual"], C["panel"])
-            py += 24
-    else:
-        if room() >= 24:
+        elif not a.get("position"):
             ui.text("flat", x + 10, py, C["faint"], C["panel"])
-            py += 24
+        py += 24
 
     draw_card_detail(a, x, py + 6, w, bot)
 
