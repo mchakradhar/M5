@@ -1,0 +1,7 @@
+# the device's own secrets -- never commit this
+config.py
+
+.venv/
+__pycache__/
+*.pyc
+old/

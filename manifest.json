@@ -1,0 +1,38 @@
+{
+  "built": "2026-11-29 18:16:08",
+  "files": {
+    "app/__init__.py": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    "app/home.py": {
+      "sha256": "51358bf85e4b2416bafc0fdf5cd40bc38b93831d62ae7b8a1fc97f2ca76f4bf4",
+      "size": 5584
+    },
+    "app/india.py": {
+      "sha256": "edc238dd27089acc07a97e7e18e80440507f8ed3d10791b7088e05805499912e",
+      "size": 11594
+    },
+    "app/net.py": {
+      "sha256": "c977502b43db444a4e524fcc58d6affbf7c884759eb5859dd780d552a78aa192",
+      "size": 2851
+    },
+    "app/ui.py": {
+      "sha256": "47f2f1d724fe46502c842623cdd78329dcf638a17cbd6d5f3367642cd82f50af",
+      "size": 6841
+    },
+    "app/us.py": {
+      "sha256": "0a4a12366109b4cccf67848ed311c44929e29fd0cc5f4ab8d63f028dd63ec3f5",
+      "size": 3264
+    },
+    "ota.py": {
+      "sha256": "d7cf4598c8c458b877f8ab302aa32e941555c7f21d0c15ce3898175421b5dcdd",
+      "size": 8400
+    },
+    "wifi_setup.py": {
+      "sha256": "0cd41c2768929bd0fdc4f82949514452c598e1272b1d432edbf1ba873d0b816b",
+      "size": 8401
+    }
+  },
+  "version": "2026.11.29.1816"
+}

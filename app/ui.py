@@ -1,0 +1,280 @@
+# =============================================================================
+# app/ui.py  --  shared drawing layer
+#
+# Every M5GFX call on this device goes through here. Firmware builds differ in
+# what they bind (UIFlow2 v2.5.5 on Tab5 has no drawFastHLine, for one), so a
+# missing primitive degrades one element instead of killing the render loop.
+#
+# Call ui.boot() once, then ui.* from anywhere.
+# =============================================================================
+
+import M5
+
+try:
+    from M5 import Widgets
+except ImportError:
+    Widgets = None
+
+W = 1280
+H = 720
+C = {}
+
+FONT_H = {9: 11, 12: 14, 18: 22, 24: 29, 40: 48, 56: 67, 72: 86}
+_font_size = 18
+_FONTS = None
+_font_cache = {}
+
+THEME_DARK = {
+    "bg": 0x0D1321, "panel": 0x151D2F, "panel2": 0x111827, "line": 0x24304A,
+    "text": 0xE8EEF8, "muted": 0x93A2BD, "faint": 0x5F6F8E,
+    "growth": 0x31C39B, "deesc": 0xE3A93D, "virtual": 0x9C82EC, "reset": 0x6B7FA3,
+    "buy": 0x31C39B, "sell": 0xE25555, "alert": 0xE25555, "ok": 0x31C39B,
+    "spine": 0xE88A2D,
+}
+
+THEME_LIGHT = {
+    "bg": 0xF2F4F8, "panel": 0xFFFFFF, "panel2": 0xE9EDF4, "line": 0xC9D3E2,
+    "text": 0x17233A, "muted": 0x44567A, "faint": 0x7A8AA6,
+    "growth": 0x0E8F6F, "deesc": 0xA96F0A, "virtual": 0x6A4FD8, "reset": 0x5A6E93,
+    "buy": 0x0E8F6F, "sell": 0xC43B3B, "alert": 0xC43B3B, "ok": 0x0E8F6F,
+    "spine": 0xE88A2D,
+}
+
+
+def boot(theme="dark"):
+    global W, H, C
+    C.clear()
+    C.update(THEME_LIGHT if theme == "light" else THEME_DARK)
+    try:
+        W = M5.Lcd.width()
+        H = M5.Lcd.height()
+    except Exception:
+        W, H = 1280, 720
+    return W, H
+
+
+def probe():
+    wanted = ("fillRect", "drawRect", "fillRoundRect", "drawRoundRect",
+              "fillCircle", "drawLine", "drawFastHLine", "drawString",
+              "setTextColor", "setFont", "textWidth", "fillScreen",
+              "startWrite", "endWrite", "setBrightness")
+    miss = [n for n in wanted if not hasattr(M5.Lcd, n)]
+    print("[lcd] %dx%d" % (W, H))
+    print("[lcd] MISSING:", ",".join(miss) if miss else "(none)")
+    return miss
+
+
+# --- fonts -------------------------------------------------------------------
+def _font_set():
+    for obj in (M5.Lcd, Widgets):
+        if obj is None:
+            continue
+        f = getattr(obj, "FONTS", None)
+        if f is not None:
+            return f
+    return None
+
+
+def resolve_font(size):
+    global _FONTS
+    if size in _font_cache:
+        return _font_cache[size]
+    if _FONTS is None:
+        _FONTS = _font_set()
+    f = None
+    if _FONTS is not None:
+        for cand in (size, 24, 18, 12, 40, 9, 56, 72):
+            name = "DejaVu%d" % cand
+            if hasattr(_FONTS, name):
+                f = getattr(_FONTS, name)
+                break
+        if f is None:
+            for name in dir(_FONTS):
+                if name.startswith("DejaVu"):
+                    f = getattr(_FONTS, name)
+                    break
+    _font_cache[size] = f
+    return f
+
+
+def font(size):
+    global _font_size
+    _font_size = size
+    f = resolve_font(size)
+    if f is None:
+        return
+    try:
+        M5.Lcd.setFont(f)
+    except Exception:
+        pass
+
+
+def fh():
+    return FONT_H.get(_font_size, 22)
+
+
+def tw(s):
+    try:
+        return M5.Lcd.textWidth(str(s))
+    except Exception:
+        return int(len(str(s)) * _font_size * 0.55)
+
+
+# --- primitives --------------------------------------------------------------
+def rect(x, y, w, h, col):
+    if w <= 0 or h <= 0:
+        return
+    try:
+        M5.Lcd.fillRect(int(x), int(y), int(w), int(h), col)
+    except Exception:
+        pass
+
+
+def hline(x, y, w, col):
+    rect(x, y, w, 1, col)
+
+
+def vline(x, y, h, col):
+    rect(x, y, 1, h, col)
+
+
+def fill_screen(col):
+    try:
+        M5.Lcd.fillScreen(col)
+    except Exception:
+        try:
+            if Widgets:
+                Widgets.fillScreen(col)
+            else:
+                rect(0, 0, W, H, col)
+        except Exception:
+            rect(0, 0, W, H, col)
+
+
+def rrect_fill(x, y, w, h, r, col):
+    try:
+        M5.Lcd.fillRoundRect(int(x), int(y), int(w), int(h), int(r), col)
+    except Exception:
+        rect(x, y, w, h, col)
+
+
+def rrect_line(x, y, w, h, r, col):
+    try:
+        M5.Lcd.drawRoundRect(int(x), int(y), int(w), int(h), int(r), col)
+    except Exception:
+        try:
+            M5.Lcd.drawRect(int(x), int(y), int(w), int(h), col)
+        except Exception:
+            pass
+
+
+def dot(cx, cy, r, col):
+    try:
+        M5.Lcd.fillCircle(int(cx), int(cy), int(r), col)
+    except Exception:
+        rect(cx - r, cy - r, 2 * r, 2 * r, col)
+
+
+def text(s, x, y, fg, bg):
+    try:
+        M5.Lcd.setTextColor(fg, bg)
+    except Exception:
+        try:
+            M5.Lcd.setTextColor(fg)
+        except Exception:
+            pass
+    try:
+        M5.Lcd.drawString(str(s), int(x), int(y))
+    except Exception:
+        pass
+
+
+def text_right(s, x_right, y, fg, bg):
+    text(s, int(x_right) - tw(s), y, fg, bg)
+
+
+def text_center(s, cx, y, fg, bg):
+    text(s, int(cx) - tw(s) // 2, y, fg, bg)
+
+
+def clip(s, max_px):
+    s = str(s)
+    if tw(s) <= max_px:
+        return s
+    while len(s) > 1 and tw(s + "..") > max_px:
+        s = s[:-1]
+    return s + ".."
+
+
+def start():
+    try:
+        M5.Lcd.startWrite()
+    except Exception:
+        pass
+
+
+def end():
+    try:
+        M5.Lcd.endWrite()
+    except Exception:
+        pass
+
+
+def brightness(v):
+    try:
+        M5.Lcd.setBrightness(int(v))
+    except Exception:
+        pass
+
+
+def beep(freq=2000, ms=90, vol=60):
+    try:
+        M5.Speaker.setVolume(vol)
+        M5.Speaker.tone(freq, ms)
+    except Exception:
+        pass
+
+
+# --- touch -------------------------------------------------------------------
+class Touch:
+    """Edge-detected taps. Call poll() once per loop; tap() returns (x,y) once
+    per press, then None until the finger lifts and presses again."""
+
+    def __init__(self):
+        self.down = False
+        self._tap = None
+
+    def poll(self):
+        self._tap = None
+        try:
+            n = M5.Touch.getCount()
+        except Exception:
+            n = 0
+        if n > 0 and not self.down:
+            self.down = True
+            try:
+                self._tap = (M5.Touch.getX(), M5.Touch.getY())
+            except Exception:
+                self._tap = (0, 0)
+        elif n == 0:
+            self.down = False
+        return self._tap
+
+    def tap(self):
+        return self._tap
+
+
+def hit(tap, x, y, w, h):
+    if not tap:
+        return False
+    return x <= tap[0] <= x + w and y <= tap[1] <= y + h
+
+
+def splash(msg, col=None, sub=None):
+    fill_screen(C.get("bg", 0x000000))
+    rect(0, 0, W, 6, C.get("spine", 0xE88A2D))
+    font(40)
+    text(msg, 24, 70, col or C.get("text", 0xFFFFFF), C.get("bg", 0))
+    if sub:
+        font(24)
+        text(sub, 24, 140, C.get("muted", 0x888888), C.get("bg", 0))
