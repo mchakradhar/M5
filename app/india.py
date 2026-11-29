@@ -13,6 +13,7 @@ import time
 
 from app import ui
 from app import net
+from app import updater
 
 import config
 
@@ -562,11 +563,16 @@ def draw_footer(stamp, fails, err):
     pad, y = 12, ui.H - 20
     ui.rect(0, y, ui.W, 20, C["bg"])
     ui.font(12)
+    try:
+        import ota
+        ver = ota.local_version()
+    except Exception:
+        ver = "?"
     if fails:
         ui.text("FETCH FAIL x%d  %s" % (fails, err), pad, y + 3, C["alert"], C["bg"])
     else:
-        ui.text("updated %s   |   tap header for home" % stamp, pad, y + 3,
-                C["faint"], C["bg"])
+        ui.text("updated %s   |   build %s   |   tap header for home"
+                % (stamp, ver), pad, y + 3, C["faint"], C["bg"])
     try:
         import network
         rssi = network.WLAN(network.STA_IF).status("rssi")
@@ -641,6 +647,9 @@ def run(cfg=None):
             next_poll = time.ticks_ms()           # anywhere else -> refresh now
 
         if time.ticks_diff(time.ticks_ms(), next_poll) >= 0:
+            # installs and resets if a new release is out; never returns then
+            updater.maybe_check(config)
+
             d, e = net.fetch_json(cfg["url"], cfg.get("headers"))
             if d:
                 fails, err = 0, ""

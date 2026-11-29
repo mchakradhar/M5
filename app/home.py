@@ -14,6 +14,7 @@ import machine
 
 from app import ui
 from app import net
+from app import updater
 
 import config
 
@@ -102,6 +103,9 @@ def choose():
         elapsed = time.ticks_diff(time.ticks_ms(), started) // 1000
         remaining = max(0, total - elapsed)
 
+        if remaining != last_drawn and remaining % 10 == 0:
+            updater.maybe_check(config)
+
         if remaining != last_drawn:
             try:
                 clock = net.hhmmss(net.local_tuple(config.INDIA_TZ_OFFSET)) + " IST"
@@ -141,6 +145,7 @@ def run(settle_ms=20000, on_settled=None):
     ui.brightness(getattr(config, "BRIGHTNESS", 130))
 
     net.ntp_sync(getattr(config, "NTP_HOST", "pool.ntp.org"), force=True)
+    updater.arm()      # boot already checked; start the in-app clock now
 
     started = time.ticks_ms()
     settled = False
