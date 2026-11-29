@@ -19,7 +19,36 @@ try:
 except Exception:
     import ui
 
-SAVE = "/networks.json"
+import os
+def _detect_base():
+    """Root is not a writable filesystem on the Tab5: listdir('/') shows only
+    the mount points ['system', 'flash'], and anything opened at '/' fails
+    with ENODEV. The writable filesystem is /flash. Detected rather than
+    hardcoded so this still works on a board that mounts it at root."""
+    for b in ("/flash", ""):
+        try:
+            os.stat((b + "/main.py") if b else "/main.py")
+            return b
+        except OSError:
+            pass
+    try:
+        cwd = os.getcwd()
+        if cwd and cwd != "/":
+            return cwd.rstrip("/")
+    except Exception:
+        pass
+    return ""
+
+
+BASE = _detect_base()
+
+
+def _p_(path):
+    """Absolute on-device path for a repo-relative path."""
+    return BASE + "/" + str(path).lstrip("/")
+
+
+SAVE = _p_("networks.json")
 
 ROWS = [
     "1234567890",

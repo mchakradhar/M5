@@ -37,11 +37,43 @@ try:
 except ImportError:
     binascii = None
 
-STAGE = "/.stage"
+STAGE = "/.stage"          # re-pointed under BASE below
 BACKUP = "/.bak"
 VERSION_FILE = "/version.txt"
 
 LAST_ERROR = ""      # surfaced in the dashboard footer
+
+def _detect_base():
+    """Root is not a writable filesystem on the Tab5: listdir('/') shows only
+    the mount points ['system', 'flash'], and anything opened at '/' fails
+    with ENODEV. The writable filesystem is /flash. Detected rather than
+    hardcoded so this still works on a board that mounts it at root."""
+    for b in ("/flash", ""):
+        try:
+            os.stat((b + "/main.py") if b else "/main.py")
+            return b
+        except OSError:
+            pass
+    try:
+        cwd = os.getcwd()
+        if cwd and cwd != "/":
+            return cwd.rstrip("/")
+    except Exception:
+        pass
+    return ""
+
+
+BASE = _detect_base()
+
+
+def _p_(path):
+    """Absolute on-device path for a repo-relative path."""
+    return BASE + "/" + str(path).lstrip("/")
+
+
+STAGE = _p_(".stage")
+BACKUP = _p_(".bak")
+VERSION_FILE = _p_("version.txt")
 
 
 def _p(msg):
@@ -94,7 +126,7 @@ def _rmtree(path):
 
 def _free_bytes():
     try:
-        st = os.statvfs("/")
+        st = os.statvfs(BASE or "/")
         return st[0] * st[4]        # f_bsize * f_bavail
     except Exception:
         return 0
@@ -106,10 +138,11 @@ def _total_bytes(blobs):
 
 def _log_space(when):
     try:
-        st = os.statvfs("/")
+        st = os.statvfs(BASE or "/")
         free = st[0] * st[4]
         total = st[0] * st[2]
-        _p("flash %s: %d of %d bytes free" % (when, free, total))
+        _p("flash %s (%s): %d of %d bytes free"
+           % (when, BASE or "/", free, total))
     except Exception:
         pass
 
@@ -293,7 +326,7 @@ def check_and_install(config):
         except OSError:
             pass
         for path in blobs:
-            src = "/" + path.lstrip("/")
+            src = _p_(path)
             if not _exists(src):
                 continue
             dst = BACKUP + "/" + path.lstrip("/")
@@ -314,7 +347,7 @@ def check_and_install(config):
 
     # ---- 4. write each file once
     for path, data in blobs.items():
-        dst = "/" + path.lstrip("/")
+        dst = _p_(path)
         _mkdirs(dst)
         try:
             with open(dst, "wb") as f:
@@ -357,7 +390,7 @@ def rollback():
             if _isdir(full):
                 walk(full, r)
             elif name != ".version":
-                dst = r
+                dst = _p_(r)
                 _mkdirs(dst)
                 try:
                     with open(full, "rb") as a, open(dst, "wb") as b:

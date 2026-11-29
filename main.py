@@ -27,7 +27,36 @@ import network
 import os
 
 SAFE_MODE = False
-CRASH_FILE = "/crash.txt"
+
+def _detect_base():
+    """Root is not a writable filesystem on the Tab5: listdir('/') shows only
+    the mount points ['system', 'flash'], and anything opened at '/' fails
+    with ENODEV. The writable filesystem is /flash. Detected rather than
+    hardcoded so this still works on a board that mounts it at root."""
+    for b in ("/flash", ""):
+        try:
+            os.stat((b + "/main.py") if b else "/main.py")
+            return b
+        except OSError:
+            pass
+    try:
+        cwd = os.getcwd()
+        if cwd and cwd != "/":
+            return cwd.rstrip("/")
+    except Exception:
+        pass
+    return ""
+
+
+BASE = _detect_base()
+
+
+def _p_(path):
+    """Absolute on-device path for a repo-relative path."""
+    return BASE + "/" + str(path).lstrip("/")
+
+
+CRASH_FILE = _p_("crash.txt")
 MAX_CRASHES = 3
 SETTLE_SEC = 20          # app must survive this long to be judged healthy
 
@@ -108,7 +137,7 @@ def _wifi(config, timeout_s=25):
         # networks saved from the on-screen picker
         try:
             import json
-            with open("/networks.json") as f:
+            with open(_p_("networks.json")) as f:
                 nets = json.load(f) + nets
         except Exception:
             pass
