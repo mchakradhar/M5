@@ -41,6 +41,8 @@ STAGE = "/.stage"
 BACKUP = "/.bak"
 VERSION_FILE = "/version.txt"
 
+LAST_ERROR = ""      # surfaced in the dashboard footer
+
 
 def _p(msg):
     print("[ota]", msg)
@@ -176,7 +178,9 @@ def check_and_install(config):
             gc.collect()
             time.sleep(2)
     if manifest is None:
+        global LAST_ERROR
         msg = str(e)
+        LAST_ERROR = "manifest: %s" % msg[:40]
         _p("manifest unreachable: %s" % msg)
         if "401" in msg or "403" in msg or "404" in msg:
             # with a private repo this is almost always an expired or
@@ -188,6 +192,7 @@ def check_and_install(config):
     remote = str(manifest.get("version", "0"))
     local = local_version()
     if remote == local:
+        LAST_ERROR = ""
         _p("up to date (%s)" % local)
         return False
 
@@ -222,6 +227,7 @@ def check_and_install(config):
             gc.collect()
             time.sleep(2 * (attempt + 1))
     if bundle is None:
+        LAST_ERROR = "bundle unreachable"
         _p("bundle unreachable -- leaving current version in place")
         _rmtree(STAGE)
         return False
@@ -231,6 +237,7 @@ def check_and_install(config):
     for path, meta in files.items():
         want = meta.get("sha256") if isinstance(meta, dict) else meta
         if path not in contents:
+            LAST_ERROR = "bundle missing %s" % path
             _p("bundle is missing %s" % path)
             _rmtree(STAGE)
             return False
@@ -240,12 +247,14 @@ def check_and_install(config):
             with open(dest, "wb") as f:
                 f.write(contents[path].encode("utf-8"))
         except Exception as e:
+            LAST_ERROR = "write %s: %s" % (path, str(e)[:30])
             _p("write failed %s: %s" % (path, e))
             _rmtree(STAGE)
             return False
 
         got = _sha256(dest)
         if want and got and got != want:
+            LAST_ERROR = "checksum %s" % path
             _p("checksum mismatch %s" % path)
             _rmtree(STAGE)
             return False

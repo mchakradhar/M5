@@ -401,6 +401,8 @@ def draw_card(a, x, y, w, h):
         plc = C["growth"] if float(pl_val or 0) >= 0 else C["sell"]
     except Exception:
         plc = C["text"]
+    if pl_val is None and a.get("ok"):
+        pl_val = 0          # flat account with no pl_raw (the US feed)
     pl_txt = CUR + fmt_num(pl_val) if pl_val is not None else "-"
 
     ui.font(12)
@@ -566,13 +568,17 @@ def draw_footer(stamp, fails, err):
     try:
         import ota
         ver = ota.local_version()
+        ota_err = ota.LAST_ERROR
     except Exception:
-        ver = "?"
+        ver, ota_err = "?", ""
     if fails:
         ui.text("FETCH FAIL x%d  %s" % (fails, err), pad, y + 3, C["alert"], C["bg"])
     else:
         ui.text("updated %s   |   build %s   |   tap header for home"
                 % (stamp, ver), pad, y + 3, C["faint"], C["bg"])
+        if ota_err:
+            ui.text_right("OTA: " + ota_err, ui.W - pad - 120, y + 3,
+                          C["alert"], C["bg"])
     try:
         import network
         rssi = network.WLAN(network.STA_IF).status("rssi")
