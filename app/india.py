@@ -25,6 +25,13 @@ CUR = "Rs "
 TZ = "IST"
 SIGNAL_COL = "NIFTY 50"
 
+# Signal-table geometry. Rows must clear the tallest font used in them
+# (DejaVu24 is 29px), or values ride up into the row above.
+HB_Y, HB_H = 58, 44
+SIG_Y = HB_Y + HB_H + 8
+SIG_HEAD = 28
+SIG_ROW = 36
+
 
 def age_str(v):
     return "--" if v is None else "%ss" % v
@@ -58,7 +65,7 @@ def draw_header(d):
 
 def draw_heartbeats(d):
     C = ui.C
-    pad, y, h = 12, 58, 40
+    pad, y, h = 12, HB_Y, HB_H
     ui.rect(0, y, ui.W, h, C["bg"])
     if not d:
         return
@@ -87,7 +94,7 @@ def draw_heartbeats(d):
 
 def sig_block_h(d):
     rows = len((d or {}).get("signal_rows", []) or [])
-    return 24 + max(rows, 1) * 30 + 8
+    return SIG_HEAD + max(rows, 1) * SIG_ROW + 8
 
 
 def draw_signals(d, y):
@@ -100,43 +107,50 @@ def draw_signals(d, y):
     ui.rect(pad, y, w, h, C["panel"])
     ui.rrect_line(pad, y, w, h, 6, C["line"])
 
-    c_feed = pad + 14
-    c_name = pad + 110
-    c_val = pad + int(w * 0.52)
-    c_age = pad + w - 16
+    # columns as (x, width) so every cell is clipped to its own box
+    c_feed = (pad + 14, 150)
+    c_name = (pad + 176, int(w * 0.50) - 190)
+    c_val = (pad + int(w * 0.52), 140)
+    c_age_r = pad + w - 16
 
-    ui.rect(pad + 1, y + 1, w - 2, 24, C["panel2"])
+    def cell(s_, box, ty, col, bg):
+        ui.text(ui.clip(s_, box[1]), box[0], ty, col, bg)
+
+    ui.rect(pad + 1, y + 1, w - 2, SIG_HEAD, C["panel2"])
     ui.font(12)
-    hy = y + (24 - ui.fh()) // 2
-    ui.text("FEED", c_feed, hy, C["faint"], C["panel2"])
-    ui.text("SIGNAL", c_name, hy, C["faint"], C["panel2"])
-    ui.text(SIGNAL_COL, c_val, hy, C["faint"], C["panel2"])
-    ui.text_right("AGE", c_age, hy, C["faint"], C["panel2"])
+    hy = y + 1 + (SIG_HEAD - ui.fh()) // 2
+    cell("FEED", c_feed, hy, C["faint"], C["panel2"])
+    cell("SIGNAL", c_name, hy, C["faint"], C["panel2"])
+    cell(SIGNAL_COL, c_val, hy, C["faint"], C["panel2"])
+    ui.text_right("AGE", c_age_r, hy, C["faint"], C["panel2"])
 
-    ry = y + 28
-    for row in rows:
+    ry = y + 1 + SIG_HEAD
+    for i, row in enumerate(rows):
+        if ry + SIG_ROW > y + h:
+            break
+        if i:
+            ui.hline(pad + 1, ry, w - 2, C["line"])
+
+        # one centre line per row, whatever font each cell uses
+        mid = ry + SIG_ROW // 2
+
         ui.font(18)
-        ty = ry + (30 - ui.fh()) // 2
-        ui.text(row.get("feed", ""), c_feed, ty, C["muted"], C["panel"])
-        ui.text(ui.clip(row.get("name", ""), c_val - c_name - 12), c_name, ty,
-                C["text"], C["panel"])
+        ty = mid - ui.fh() // 2
+        cell(row.get("feed", ""), c_feed, ty, C["muted"], C["panel"])
+        cell(row.get("name", ""), c_name, ty, C["text"], C["panel"])
+        ui.text_right(age_str(row.get("age")), c_age_r, ty, C["faint"], C["panel"])
 
         val = str(row.get("value", "?"))
         vcol = (C["buy"] if val == "BUY" else C["sell"] if val == "SELL"
                 else C["alert"] if val == "ERR" else C["muted"])
         ui.font(24)
-        ui.text(val, c_val, ry + (30 - ui.fh()) // 2, vcol, C["panel"])
+        ui.text(val, c_val[0], mid - ui.fh() // 2, vcol, C["panel"])
 
-        ui.font(18)
-        ui.text_right(age_str(row.get("age")), c_age, ty, C["faint"], C["panel"])
-
-        ry += 30
-        if ry < y + h - 2:
-            ui.hline(pad + 1, ry - 1, w - 2, C["line"])
+        ry += SIG_ROW
 
     if not rows:
         ui.font(18)
-        ui.text("no signal rows", c_feed, ry + 4, C["faint"], C["panel"])
+        ui.text("no signal rows", c_feed[0], ry + 6, C["faint"], C["panel"])
     return h
 
 
@@ -241,11 +255,11 @@ def draw_card(a, x, y, w, h):
         ui.text("flat", x + 10, py, C["faint"], C["panel"])
 
 
-def draw_cards(d, y):
+def draw_cards(d, y, bottom):
     C = ui.C
     pad, gap = 12, 10
     accounts = (d or {}).get("accounts", []) or []
-    avail_h = ui.H - y - pad - 22
+    avail_h = bottom - y
     ui.rect(0, y, ui.W, avail_h, C["bg"])
     if not accounts:
         return
@@ -264,6 +278,63 @@ def draw_cards(d, y):
             ui.rrect_line(cx, cy, cw, ch, 8, C["alert"])
             ui.font(18)
             ui.text("render error: %s" % str(e)[:30], cx + 8, cy + 8, C["alert"], C["panel"])
+
+
+TOT_H = 54
+
+
+def has_totals(d):
+    return bool((d or {}).get("totals"))
+
+
+def draw_totals(d, y):
+    """Bottom strip: the whole book at a glance. Only drawn when the endpoint
+    sends a `totals` object, so an older /livedata2/ just loses the strip."""
+    C = ui.C
+    t = (d or {}).get("totals") or {}
+    pad = 12
+    w = ui.W - 2 * pad
+
+    ui.rrect_fill(pad, y, w, TOT_H, 8, C["panel2"])
+    ui.rrect_line(pad, y, w, TOT_H, 8, C["line"])
+
+    cells = [("MARGIN", "Rs " + str(t.get("margin", "-")), C["text"])]
+    if t.get("invested") is not None:
+        cells.append(("INVESTED", "Rs " + str(t.get("invested", "-")), C["text"]))
+
+    pl = t.get("pl")
+    try:
+        plc = C["growth"] if float(pl) >= 0 else C["sell"]
+    except Exception:
+        plc = C["text"]
+    cells.append(("OPEN P&L", "Rs " + str(t.get("pl_fmt", pl if pl is not None else "-")), plc))
+
+    if t.get("equity") is not None:
+        cells.append(("EQUITY", "Rs " + str(t["equity"]), C["text"]))
+    if t.get("has_bank"):
+        cells.append(("TO BANK", "Rs " + str(t.get("to_be_banked", "-")), C["deesc"]))
+        cells.append(("TRADING", "Rs " + str(t.get("trading_money", "-")), C["muted"]))
+
+    n = t.get("n_accounts")
+    if n is not None:
+        cells.append(("ACCOUNTS", str(n), C["muted"]))
+
+    cw = (w - 20) // max(len(cells), 1)
+    for i, (label, value, col) in enumerate(cells):
+        cx = pad + 10 + i * cw
+        if i:
+            ui.vline(cx - 8, y + 10, TOT_H - 20, C["line"])
+        ui.font(12)
+        ui.text(label, cx, y + 8, C["faint"], C["panel2"])
+        ui.font(24)
+        ui.text(ui.clip(value, cw - 14), cx, y + 22, col, C["panel2"])
+
+    # accounts needing a reseed are the one thing worth shouting about
+    reseed = t.get("reseed") or []
+    if reseed:
+        ui.font(12)
+        ui.text_right("RESEED: " + ", ".join(str(r) for r in reseed),
+                      ui.W - pad - 10, y + TOT_H - 16, C["alert"], C["panel2"])
 
 
 def draw_footer(stamp, fails, err):
@@ -289,9 +360,17 @@ def render(d, stamp, fails, err):
     try:
         draw_header(d)
         draw_heartbeats(d)
-        sy = 102
+        sy = SIG_Y
         sh = draw_signals(d, sy)
-        draw_cards(d, sy + sh + 10)
+
+        footer_top = ui.H - 22
+        if has_totals(d):
+            tot_y = footer_top - TOT_H - 8
+            draw_cards(d, sy + sh + 10, tot_y - 10)
+            draw_totals(d, tot_y)
+        else:
+            draw_cards(d, sy + sh + 10, footer_top - 10)
+
         draw_footer(stamp, fails, err)
     finally:
         ui.end()

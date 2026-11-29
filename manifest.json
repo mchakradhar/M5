@@ -1,5 +1,5 @@
 {
-  "built": "2026-11-29 20:00:35",
+  "built": "2026-11-29 20:47:49",
   "files": {
     "app/__init__.py": {
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -10,8 +10,8 @@
       "size": 5592
     },
     "app/india.py": {
-      "sha256": "1443ddc64402a1f02c84561bcc9e085e1a1e53542d2c2a3e131b216cb22c2f4e",
-      "size": 11595
+      "sha256": "cd9ce06f24cfaed74d8874df0571bc5733ccb61d78d7881643567b604ba4e167",
+      "size": 14278
     },
     "app/net.py": {
       "sha256": "c977502b43db444a4e524fcc58d6affbf7c884759eb5859dd780d552a78aa192",
@@ -34,5 +34,5 @@
       "size": 8401
     }
   },
-  "version": "2026.11.29.2000"
+  "version": "2026.11.29.2047"
 }
