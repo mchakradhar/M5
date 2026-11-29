@@ -92,6 +92,39 @@ def _rmtree(path):
             pass
 
 
+def _free_bytes():
+    try:
+        st = os.statvfs("/")
+        return st[0] * st[4]        # f_bsize * f_bavail
+    except Exception:
+        return 0
+
+
+def _total_bytes(blobs):
+    return sum(len(v) for v in blobs.values())
+
+
+def _log_space(when):
+    try:
+        st = os.statvfs("/")
+        free = st[0] * st[4]
+        total = st[0] * st[2]
+        _p("flash %s: %d of %d bytes free" % (when, free, total))
+    except Exception:
+        pass
+
+
+def _sha256_bytes(data):
+    if hashlib is None or binascii is None:
+        return None
+    try:
+        h = hashlib.sha256()
+        h.update(data)
+        return binascii.hexlify(h.digest()).decode()
+    except Exception:
+        return None
+
+
 def _sha256(path):
     if hashlib is None or binascii is None:
         return None
@@ -204,17 +237,17 @@ def check_and_install(config):
     _p("updating %s -> %s (%d files)" % (local, remote, len(files)))
     _notify("updating %s → %s" % (local, remote))
 
-    # ---- 1. stage everything
+    # ---- 1. fetch the bundle (one request for the whole release)
     #
-    # One request for the whole release, not one per file. The ESP32-C6 that
-    # does the radio work cannot cope with nine TLS handshakes back to back --
-    # that is what produced "[Errno 19] ENODEV" partway through the first
-    # install. bundle.json carries every file's source as one JSON object.
-    _rmtree(STAGE)
-    try:
-        os.mkdir(STAGE)
-    except OSError:
-        pass
+    # Nothing is staged on flash. The earlier design wrote every file to
+    # /.stage first, then copied to /.bak, then into place -- three copies of
+    # the release on a filesystem that cannot hold them, which is what threw
+    # "[Errno 19] ENODEV" partway through the write loop. The bundle is
+    # already in RAM, so verification happens there and each file is written
+    # exactly once.
+    _rmtree(STAGE)          # clean up anything an older build left behind
+
+    _log_space("before")
 
     bundle = None
     for attempt in range(3):
@@ -222,81 +255,80 @@ def check_and_install(config):
             raw = _get(_raw_url(config, "bundle.json"), headers)
             bundle = json.loads(raw)
             break
-        except Exception as e:
-            _p("bundle attempt %d failed: %s" % (attempt + 1, e))
+        except Exception as exc:
+            _p("bundle attempt %d failed: %s" % (attempt + 1, exc))
             gc.collect()
             time.sleep(2 * (attempt + 1))
     if bundle is None:
         LAST_ERROR = "bundle unreachable"
         _p("bundle unreachable -- leaving current version in place")
-        _rmtree(STAGE)
         return False
 
     contents = bundle.get("files", {})
-    staged = []
+
+    # ---- 2. verify every file in RAM before touching the filesystem
+    blobs = {}
     for path, meta in files.items():
         want = meta.get("sha256") if isinstance(meta, dict) else meta
         if path not in contents:
             LAST_ERROR = "bundle missing %s" % path
             _p("bundle is missing %s" % path)
-            _rmtree(STAGE)
             return False
-        dest = STAGE + "/" + path.lstrip("/")
-        _mkdirs(dest)
-        try:
-            with open(dest, "wb") as f:
-                f.write(contents[path].encode("utf-8"))
-        except Exception as e:
-            LAST_ERROR = "write %s: %s" % (path, str(e)[:30])
-            _p("write failed %s: %s" % (path, e))
-            _rmtree(STAGE)
-            return False
-
-        got = _sha256(dest)
+        data = contents[path].encode("utf-8")
+        got = _sha256_bytes(data)
         if want and got and got != want:
             LAST_ERROR = "checksum %s" % path
             _p("checksum mismatch %s" % path)
-            _rmtree(STAGE)
             return False
-        staged.append(path)
+        blobs[path] = data
 
     del bundle, contents
     gc.collect()
 
-    # ---- 2. back up what we're about to replace
+    # ---- 3. back up the files we are about to replace, if there is room
     _rmtree(BACKUP)
-    try:
-        os.mkdir(BACKUP)
-    except OSError:
-        pass
-    for path in staged:
-        src = "/" + path.lstrip("/")
-        if not _exists(src):
-            continue
-        dst = BACKUP + "/" + path.lstrip("/")
-        _mkdirs(dst)
+    if _free_bytes() > _total_bytes(blobs) * 2:
         try:
-            with open(src, "rb") as a, open(dst, "wb") as b:
-                b.write(a.read())
-        except Exception as e:
-            _p("backup failed %s: %s" % (path, e))
+            os.mkdir(BACKUP)
+        except OSError:
+            pass
+        for path in blobs:
+            src = "/" + path.lstrip("/")
+            if not _exists(src):
+                continue
+            dst = BACKUP + "/" + path.lstrip("/")
+            _mkdirs(dst)
+            try:
+                with open(src, "rb") as a, open(dst, "wb") as b:
+                    b.write(a.read())
+            except Exception as e:
+                _p("backup failed %s: %s" % (path, e))
+        try:
+            with open(BACKUP + "/.version", "w") as f:
+                f.write(local)
+        except Exception:
+            pass
+    else:
+        _p("not enough space for a backup -- installing without rollback")
+        _rmtree(BACKUP)
 
-    try:
-        with open(BACKUP + "/.version", "w") as f:
-            f.write(local)
-    except Exception:
-        pass
-
-    # ---- 3. swap in
-    for path in staged:
-        src = STAGE + "/" + path.lstrip("/")
+    # ---- 4. write each file once
+    for path, data in blobs.items():
         dst = "/" + path.lstrip("/")
         _mkdirs(dst)
         try:
-            with open(src, "rb") as a, open(dst, "wb") as b:
-                b.write(a.read())
+            with open(dst, "wb") as f:
+                f.write(data)
         except Exception as e:
-            _p("install failed %s: %s" % (path, e))
+            LAST_ERROR = "write %s: %s" % (path, str(e)[:30])
+            _p("write failed %s: %s" % (path, e))
+            _p("filesystem may be full; rolling back")
+            rollback()
+            return False
+
+    del blobs
+    gc.collect()
+    _log_space("after")
 
     _rmtree(STAGE)
     try:

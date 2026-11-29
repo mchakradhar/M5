@@ -7,6 +7,7 @@ Uses mpremote (already in your .venv). Run from the repo root:
     .venv\\Scripts\\python.exe install.py COM7            # full install
     .venv\\Scripts\\python.exe install.py COM7 --main     # main.py only
     .venv\\Scripts\\python.exe install.py COM7 --wipe     # clear OTA state too
+    .venv\\Scripts\\python.exe install.py COM7 --clean    # also delete /.stage and /.bak
 
 Find the port with:  .venv\\Scripts\\python.exe -m serial.tools.list_ports
 
@@ -19,6 +20,19 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+
+CLEANUP = (
+    "import os\n"
+    "def rt(p):\n"
+    "    try: st=os.stat(p)\n"
+    "    except OSError: return\n"
+    "    if st[0] & 0x4000:\n"
+    "        for n in os.listdir(p): rt(p+'/'+n)\n"
+    "        os.rmdir(p)\n"
+    "    else: os.remove(p)\n"
+    "rt('/.stage'); rt('/.bak')\n"
+    "s=os.statvfs('/'); print('free bytes:', s[0]*s[4], 'of', s[0]*s[2])\n"
+)
 
 CORE = ["main.py", "ota.py", "wifi_setup.py"]
 
@@ -65,6 +79,7 @@ def main():
     port = sys.argv[1]
     boot_only = "--main" in sys.argv
     wipe = "--wipe" in sys.argv
+    clean = "--clean" in sys.argv or wipe
 
     if not os.path.exists(os.path.join(ROOT, "config.py")):
         print("config.py is missing.")
@@ -73,6 +88,12 @@ def main():
         return 1
 
     print("installing to %s" % port)
+
+    if clean:
+        # failed installs from the staging-based updater leave /.stage and
+        # /.bak behind, and this filesystem is small enough that they matter
+        print("clearing /.stage and /.bak")
+        mp(port, "exec", CLEANUP)
 
     if boot_only:
         mp(port, "fs", "cp", "main.py", ":main.py")
