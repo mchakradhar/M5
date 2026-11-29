@@ -8,13 +8,6 @@
 # Call ui.boot() once, then ui.* from anywhere.
 # =============================================================================
 
-# === DELIBERATE FAILURE -- ROLLBACK TEST =====================================
-# Module-level raise: propagates through app.home's import into main.py, so it
-# trips the crash counter rather than being swallowed by the per-screen error
-# handler. Removed in the next release.
-raise RuntimeError("deliberate rollback test")
-# ============================================================================
-
 import M5
 
 try:
