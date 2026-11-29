@@ -33,6 +33,74 @@ SIG_HEAD = 28
 SIG_ROW = 36
 
 
+def fmt_num(v, dp=0):
+    """Comma-grouped, matching how the server formats the pre-made strings."""
+    try:
+        n = float(v)
+    except Exception:
+        return "-"
+    neg = n < 0
+    n = abs(n)
+    if dp:
+        whole, frac = divmod(round(n * (10 ** dp)), 10 ** dp)
+        tail = ".%0*d" % (dp, frac)
+    else:
+        whole, tail = int(round(n)), ""
+    out = ""
+    w = str(whole)
+    while len(w) > 3:
+        out = "," + w[-3:] + out
+        w = w[:-3]
+    out = w + out + tail
+    return ("-" + out) if neg else out
+
+
+def compute_totals(d):
+    """/livedata2/ sends per-account *_raw numbers but no totals object, so the
+    book-level figures are summed here. If a future server build does send
+    `totals`, that wins."""
+    if (d or {}).get("totals"):
+        return d["totals"]
+
+    accounts = [a for a in (d or {}).get("accounts", []) or [] if a.get("ok")]
+    if not accounts:
+        return None
+
+    def ssum(key, src=None):
+        t = 0.0
+        for a in accounts:
+            o = a.get(src) if src else a
+            if isinstance(o, dict):
+                try:
+                    t += float(o.get(key) or 0)
+                except Exception:
+                    pass
+        return t
+
+    margin = ssum("margin_raw")
+    invested = ssum("invested_raw")
+    pl = ssum("pl_raw")
+
+    t = {
+        "margin": fmt_num(margin),
+        "invested": fmt_num(invested),
+        "pl": pl,
+        "pl_fmt": fmt_num(pl, 1),
+        "equity": fmt_num(margin + invested + pl),
+        "n_accounts": len(accounts),
+    }
+
+    banks = [a["bank"] for a in accounts if isinstance(a.get("bank"), dict)]
+    if banks:
+        t["has_bank"] = True
+        t["to_be_banked"] = fmt_num(ssum("to_be_banked_raw", "bank"))
+        t["trading_money"] = fmt_num(ssum("trading_money_raw", "bank"))
+        t["reseed"] = [a["name"] for a in accounts
+                       if isinstance(a.get("bank"), dict)
+                       and a["bank"].get("reseed_needed")]
+    return t
+
+
 def age_str(v):
     return "--" if v is None else "%ss" % v
 
@@ -157,8 +225,12 @@ def draw_signals(d, y):
 def draw_card(a, x, y, w, h):
     C = ui.C
     ok = a.get("ok", False)
+    halted = bool(a.get("halted"))
     ui.rrect_fill(x, y, w, h, 8, C["panel"])
-    ui.rrect_line(x, y, w, h, 8, C["line"] if ok else C["alert"])
+    edge = C["alert"] if (not ok or halted) else C["line"]
+    ui.rrect_line(x, y, w, h, 8, edge)
+    if halted:
+        ui.rrect_line(x + 1, y + 1, w - 2, h - 2, 8, C["alert"])
 
     hh = 32
     ui.rect(x + 1, y + 1, w - 2, hh, C["panel2"])
@@ -206,16 +278,22 @@ def draw_card(a, x, y, w, h):
 
     cy = my + mh + 10
     ui.font(12)
-    st = a.get("state", "RESET")
-    scol = state_colour(a.get("color", "reset"))
+    if halted:
+        st, scol = "HALTED", C["alert"]
+    else:
+        st = a.get("state", "RESET")
+        scol = state_colour(a.get("color", "reset"))
     cw = ui.tw(st) + 18
     ui.rrect_line(x + 10, cy, cw, 22, 4, scol)
     ui.text(st, x + 19, cy + 4, scol, C["panel"])
     cx = x + 10 + cw + 8
 
     if a.get("tsl"):
-        ui.rrect_fill(cx, cy, ui.tw("TSL") + 18, 22, 4, C["growth"])
-        ui.text("TSL", cx + 9, cy + 4, C["bg"], C["growth"])
+        fl = a.get("flags") or {}
+        lvl = fl.get("tsl_level")
+        tsl_txt = "TSL %s" % fmt_num(lvl, 1) if lvl else "TSL"
+        ui.rrect_fill(cx, cy, ui.tw(tsl_txt) + 18, 22, 4, C["growth"])
+        ui.text(tsl_txt, cx + 9, cy + 4, C["bg"], C["growth"])
 
     ui.font(18)
     ui.text_right("MV %s" % a.get("mv", 0), x + w - 10, cy + 1, C["muted"], C["panel"])
@@ -228,6 +306,10 @@ def draw_card(a, x, y, w, h):
 
     py = gy + 12
     ui.font(18)
+    if halted:
+        ui.text("HALTED by algo - clear exit_failed to resume", x + 10, py,
+                C["alert"], C["panel"])
+        py += ui.fh() + 4
     atm = a.get("atm", "")
     if atm:
         line = atm + ("  exp " + str(a["expiry"]) if a.get("expiry") else "")
@@ -241,7 +323,10 @@ def draw_card(a, x, y, w, h):
             plc = C["growth"] if float(pl) >= 0 else C["sell"]
         except Exception:
             plc = C["muted"]
-        ui.text("inv %s%s" % (CUR, pos.get("invested", "0")), x + 10, py, C["muted"], C["panel"])
+        inv_txt = "inv %s%s" % (CUR, pos.get("invested", "0"))
+        if pos.get("qty") is not None:
+            inv_txt = "q%s  %s" % (pos.get("qty"), inv_txt)
+        ui.text(inv_txt, x + 10, py, C["muted"], C["panel"])
         ui.text_right("%s%%" % pos.get("pct", 0), x + w - 10, py, C["text"], C["panel"])
         py += ui.fh() + 2
         ui.font(24)
@@ -283,15 +368,10 @@ def draw_cards(d, y, bottom):
 TOT_H = 54
 
 
-def has_totals(d):
-    return bool((d or {}).get("totals"))
-
-
-def draw_totals(d, y):
-    """Bottom strip: the whole book at a glance. Only drawn when the endpoint
-    sends a `totals` object, so an older /livedata2/ just loses the strip."""
+def draw_totals(t, y):
+    """Bottom strip: the whole book at a glance."""
     C = ui.C
-    t = (d or {}).get("totals") or {}
+    t = t or {}
     pad = 12
     w = ui.W - 2 * pad
 
@@ -364,10 +444,11 @@ def render(d, stamp, fails, err):
         sh = draw_signals(d, sy)
 
         footer_top = ui.H - 22
-        if has_totals(d):
+        totals = compute_totals(d)
+        if totals:
             tot_y = footer_top - TOT_H - 8
             draw_cards(d, sy + sh + 10, tot_y - 10)
-            draw_totals(d, tot_y)
+            draw_totals(totals, tot_y)
         else:
             draw_cards(d, sy + sh + 10, footer_top - 10)
 
