@@ -4,7 +4,8 @@ install.py  --  one-time cable install, and the recovery path.
 
 Uses mpremote (already in your .venv). Run from the repo root:
 
-    .venv\\Scripts\\python.exe install.py COM7            # full install
+    .venv\\Scripts\\python.exe install.py COM7            # Tab5 (default)
+    .venv\\Scripts\\python.exe install.py COM9 --cores3   # CoreS3 Lite
     .venv\\Scripts\\python.exe install.py COM7 --main     # main.py only
     .venv\\Scripts\\python.exe install.py COM7 --wipe     # clear OTA state too
     .venv\\Scripts\\python.exe install.py COM7 --clean    # also delete /.stage and /.bak
@@ -36,31 +37,33 @@ CLEANUP = (
 
 CORE = ["main.py", "ota.py", "wifi_setup.py"]
 
-
-def app_files():
-    """Every app/*.py on disk, discovered rather than hardcoded.
-
-    A fixed list here silently drifts from the manifest: adding app/updater.py
-    and forgetting this line shipped a device that imported a module the cable
-    install had never copied, and it boot-looped."""
-    d = os.path.join(ROOT, "app")
-    if not os.path.isdir(d):
-        return []
-    return sorted("app/" + f for f in os.listdir(d) if f.endswith(".py"))
+# Which device this install is for. The file list comes from that device's
+# manifest, so a cable install and an over-the-air update always agree.
+DEVICES = {
+    "tab5":   {"manifest": "manifest.json",         "main": "main.py"},
+    "cores3": {"manifest": "manifest_cores3.json",  "main": "main_cores3.py"},
+}
 
 
-def check_against_manifest(files):
-    """Warn if the cable install and the OTA manifest disagree."""
-    try:
-        import json
-        with open(os.path.join(ROOT, "manifest.json")) as f:
-            want = set(json.load(f).get("files", {}))
-    except Exception:
-        return
-    have = set(files)
-    missing = sorted(w for w in want if w not in have and w != "main.py")
-    if missing:
-        print("WARNING: in manifest but not being installed: %s" % ", ".join(missing))
+def device_files(device):
+    """Exactly what that device's manifest lists -- no more, no less.
+
+    Taken from the manifest rather than from a hand-kept list or a glob of
+    app/: a fixed list drifted once already (app/updater.py was added to the
+    release and not here, and the device boot-looped on the missing import),
+    and a glob would push the Tab5's screens onto the CoreS3."""
+    import json
+    p = os.path.join(ROOT, DEVICES[device]["manifest"])
+    with open(p) as f:
+        files = sorted(json.load(f)["files"])
+    return [f for f in files if f not in CORE]
+
+
+def pick_device(argv):
+    for d in DEVICES:
+        if ("--" + d) in argv:
+            return d
+    return "tab5"
 
 
 def mp(port, *args):
@@ -77,6 +80,9 @@ def main():
         print(__doc__)
         return 1
     port = sys.argv[1]
+    device = pick_device(sys.argv)
+    spec = DEVICES[device]
+    print("device: %s (main from %s)" % (device, spec["main"]))
     boot_only = "--main" in sys.argv
     wipe = "--wipe" in sys.argv
     clean = "--clean" in sys.argv or wipe
@@ -96,8 +102,9 @@ def main():
         mp(port, "exec", CLEANUP)
 
     if boot_only:
-        mp(port, "fs", "cp", "main.py", ":main.py")
-        print("\nmain.py replaced. Power cycle the device.")
+        mp(port, "fs", "cp", spec["main"], ":main.py")
+        print("\nmain.py replaced from %s. Power cycle the device."
+              % spec["main"])
         return 0
 
     if wipe:
@@ -105,13 +112,16 @@ def main():
         for f in ("version.txt", "crash.txt"):
             mp(port, "fs", "rm", ":" + f)
 
-    APP = app_files()
-    check_against_manifest(CORE + APP)
+    APP = device_files(device)
     print("installing %d files" % (len(CORE) + len(APP) + 1))
 
     mp(port, "fs", "mkdir", ":app")
 
-    for f in CORE + ["config.py"]:
+    if mp(port, "fs", "cp", spec["main"], ":main.py") != 0:
+        print("FAILED on %s" % spec["main"])
+        return 1
+
+    for f in ["ota.py", "wifi_setup.py", "config.py"]:
         if mp(port, "fs", "cp", f, ":" + f) != 0:
             print("FAILED on %s" % f)
             return 1
