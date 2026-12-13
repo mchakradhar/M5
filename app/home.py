@@ -40,7 +40,16 @@ def _auto_choice():
         return config.HOME.get("default", "india"), "markets closed"
 
 
-def _draw(remaining, choice, reason, clock_txt):
+PAD, GAP = 28, 24
+PY, PH = 130, 380
+
+
+def _panel_w():
+    return (ui.W - 2 * PAD - GAP) // 2
+
+
+def _draw_static(choice, reason, clock_txt):
+    """Everything that does not change while the countdown runs."""
     C = ui.C
     ui.start()
     ui.fill_screen(C["bg"])
@@ -51,40 +60,44 @@ def _draw(remaining, choice, reason, clock_txt):
     ui.font(24)
     ui.text_right(clock_txt, ui.W - 28, 38, C["muted"], C["bg"])
 
-    pad, gap = 28, 24
-    pw = (ui.W - 2 * pad - gap) // 2
-    py, ph = 130, 380
-
+    pw = _panel_w()
     panels = (
-        ("india", "INDIA", "NIFTY 50  |  Ladder Room", pad),
-        ("us", "US", "QQQ  |  TSLA", pad + pw + gap),
+        ("india", "INDIA", "NIFTY 50  |  Ladder Room", PAD),
+        ("us", "US", "QQQ  |  TSLA", PAD + pw + GAP),
     )
 
     for key, title, sub, x in panels:
         active = (key == choice)
-        ui.rrect_fill(x, py, pw, ph, 14, C["panel"])
-        ui.rrect_line(x, py, pw, ph, 14, C["growth"] if active else C["line"])
+        ui.rrect_fill(x, PY, pw, PH, 14, C["panel"])
+        ui.rrect_line(x, PY, pw, PH, 14, C["growth"] if active else C["line"])
         if active:
-            ui.rrect_line(x + 1, py + 1, pw - 2, ph - 2, 14, C["growth"])
+            ui.rrect_line(x + 1, PY + 1, pw - 2, PH - 2, 14, C["growth"])
 
         ui.font(72)
-        ui.text_center(title, x + pw // 2, py + 90, C["text"], C["panel"])
+        ui.text_center(title, x + pw // 2, PY + 90, C["text"], C["panel"])
         ui.font(24)
-        ui.text_center(sub, x + pw // 2, py + 200, C["muted"], C["panel"])
+        ui.text_center(sub, x + pw // 2, PY + 200, C["muted"], C["panel"])
 
         if active:
             ui.font(18)
-            ui.text_center("AUTO", x + pw // 2, py + 260, C["growth"], C["panel"])
+            ui.text_center("AUTO", x + pw // 2, PY + 260, C["growth"], C["panel"])
 
     ui.font(24)
-    ui.text_center(reason, ui.W // 2, py + ph + 30, C["muted"], C["bg"])
-    ui.font(40)
-    ui.text_center("starting in %ds" % remaining, ui.W // 2, py + ph + 70,
-                   C["text"], C["bg"])
+    ui.text_center(reason, ui.W // 2, PY + PH + 30, C["muted"], C["bg"])
     ui.font(18)
     ui.text_center("tap a panel to choose   |   bottom-left for Wi-Fi   |   bottom-right to reboot",
                    ui.W // 2, ui.H - 26, C["faint"], C["bg"])
     ui.end()
+
+
+def _draw_countdown(remaining):
+    """Just the one line that ticks. Repainting the whole screen once a second
+    to move this number is what made the display flicker."""
+    C = ui.C
+    y = PY + PH + 70
+    ui.rect(0, y - 4, ui.W, 52, C["bg"])
+    ui.font(40)
+    ui.text_center("starting in %ds" % remaining, ui.W // 2, y, C["text"], C["bg"])
 
 
 def choose():
@@ -99,6 +112,7 @@ def choose():
     py, ph = 130, 380
 
     last_drawn = -1
+    last_static = None
     while True:
         M5.update()
         elapsed = time.ticks_diff(time.ticks_ms(), started) // 1000
@@ -116,8 +130,14 @@ def choose():
                 clock = net.hhmmss(net.local_tuple(config.INDIA_TZ_OFFSET)) + " IST"
             except Exception:
                 clock = ""
-            _draw(remaining, choice, reason, clock)
-            watch.banner()
+            # the clock only moves the minute hand on screen, so the heavy
+            # part is repainted once a minute rather than once a second
+            static = (choice, reason, clock[:5], watch.banner_text())
+            if static != last_static:
+                _draw_static(choice, reason, clock)
+                watch.banner()
+                last_static = static
+            _draw_countdown(remaining)
             last_drawn = remaining
 
         if remaining == 0:

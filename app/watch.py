@@ -135,3 +135,11 @@ def touched(tap):
 
 def banner():
     return alarm.draw_banner(dogs())
+
+
+def banner_text():
+    """Cheap: lets a screen notice the banner changed without redrawing."""
+    try:
+        return alarm.active_banner(dogs())[0]
+    except Exception:
+        return None

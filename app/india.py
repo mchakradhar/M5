@@ -672,32 +672,38 @@ def run(cfg=None, market="india"):
     watch.start(config)
     watch.tick(config, focus=market, force=market)
 
-    last_drawn = None
-    next_render = time.ticks_ms()
+    # Redraw only when something on screen has changed. render() repaints the
+    # whole screen, so running it on a timer makes the display visibly flicker
+    # -- which is exactly what a 1-second cadence here did.
+    last_sig = None
+    forced = True
 
     while True:
         M5.update()
         tap = touch.poll()
         if tap:
             if watch.touched(tap):            # swallowed by the alarm banner
-                tap = None
+                forced = True
             elif ui.hit(tap, 0, 0, ui.W, 58):  # header -> home
                 return "home"
             else:
                 watch.tick(config, focus=market, force=market)
-                next_render = time.ticks_ms()
+                forced = True
 
         # installs and resets if a new release is out; never returns then
         updater.maybe_check(config)
 
         if watch.tick(config, focus=market):
-            next_render = time.ticks_ms()
+            forced = True
 
         watch.sound(config)
 
-        if time.ticks_diff(time.ticks_ms(), next_render) >= 0:
-            d = watch.data(market)
-            fails, err = watch.failure(market)
+        d = watch.data(market)
+        fails, err = watch.failure(market)
+        sig = (str((d or {}).get("current_time_str", "")), fails,
+               watch.banner_text())
+
+        if forced or sig != last_sig:
             if d:
                 apply_quiet_hours(d)
                 k = signal_key(d)
@@ -709,6 +715,7 @@ def run(cfg=None, market="india"):
             elif fails:
                 ui.splash("fetch failed", ui.C["alert"], err)
             watch.banner()
-            next_render = time.ticks_add(time.ticks_ms(), 1000)
+            last_sig = sig
+            forced = False
 
         time.sleep_ms(50)

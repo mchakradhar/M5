@@ -1,5 +1,5 @@
 {
-  "built": "2026-12-13 21:15:19",
+  "built": "2026-12-13 21:33:34",
   "files": {
     "app/__init__.py": {
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -10,12 +10,12 @@
       "size": 16045
     },
     "app/home.py": {
-      "sha256": "cc607faa7576765f83fe69ad89c78c1674814923caf98b76a4c07b4299355b3b",
-      "size": 6122
+      "sha256": "b13f0ebfbffb83910246beda16ab979d6810b8704eb3854e1379173ab0b27d2d",
+      "size": 6796
     },
     "app/india.py": {
-      "sha256": "6c44349d83ec8ea343d7c000db59daac0da0c271bbcba4ce7f0c15a1f7618bd0",
-      "size": 24196
+      "sha256": "f7305b4f9769966b2604325dfcedace5e6f7bf03f1882d7218f98e3ad9877801",
+      "size": 24426
     },
     "app/net.py": {
       "sha256": "f0daa2b07fbce5cd0fd34e94048e12da4121786bf03168ce1b75b4bd52a74c3d",
@@ -34,8 +34,8 @@
       "size": 3531
     },
     "app/watch.py": {
-      "sha256": "7d42289529b0a15524b3c7478a5a935fc94d72298666f999450ae6c9253dbe6b",
-      "size": 3980
+      "sha256": "14168e78d3912909368c5ad150bc678442260b8012de0c30c7cd90257ce9ecad",
+      "size": 4174
     },
     "ota.py": {
       "sha256": "fbcf4c7b95cfbfc6492054dd60a68360d89d8052e9c9ce979a24dcea32bdb2b3",
@@ -46,5 +46,5 @@
       "size": 9195
     }
   },
-  "version": "2026.12.13.2115"
+  "version": "2026.12.13.2133"
 }
