@@ -123,23 +123,18 @@ ALARM_IND = {
     "quiet": [],
 }
 
-# OFF until /livedata_us/ sends holiday.closed -- without it the device would
-# sound START on the morning of all ten US market holidays. See the US spec.
-# To run it before then, set enabled True and keep `holidays` up to date.
+# "auto" = switches itself on as soon as /livedata_us/ sends a holiday object,
+# which is dashboard V6-17 onwards. No cable needed: config.py is not shipped
+# over the air, so anything requiring a hand edit here would need one.
+# Set True to force it on, False to force it off.
 ALARM_US = {
-    "enabled": False,
-    "start": "09:33:00",          # ET
+    "enabled": "auto",
+    "start": "09:37:00",          # ET. The F script's first status is ~09:35
     "end": "15:45:00",
-    "sig_max_age": 420,           # 5-minute bars, not India's per-second writes
+    "sig_max_age": 420,           # the signal file is rewritten every minute
     "stale_polls": 4,
     "feed_polls": 6,
     "repeat_after_touch_min": 10,
     "volume": 100,
     "quiet": [],
-    "holidays": [                 # interim; delete once the endpoint says so
-        "2026-12-25",
-        "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26",
-        "2027-05-31", "2027-06-18", "2027-07-05", "2027-09-06",
-        "2027-11-25", "2027-12-24",
-    ],
 }

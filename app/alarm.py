@@ -42,8 +42,14 @@ DEFAULTS_IND = {
 }
 
 DEFAULTS_US = {
-    "enabled": False,            # until /livedata_us/ can say it is a holiday
-    "start": "09:33:00",
+    # "auto" = on as soon as the endpoint can tell us about holidays, i.e. the
+    # moment dashboard V6-17 is deployed. config.py is not shipped over the
+    # air, so anything needing a hand edit there would need a cable.
+    "enabled": "auto",
+    # 09:37, not 09:33: the F script writes its first status at about
+    # 09:35:05, so a window from 09:33 reports NOT STARTED: lakshmi on every
+    # market morning. Caught by the US thread against this file's evaluate().
+    "start": "09:37:00",
     "end": "15:45:00",
     "signals_start": "09:40:00",
     "signals_end": "15:50:00",
@@ -62,13 +68,14 @@ DEFAULTS_US = {
     "tone": "us",
     "quiet": [],
     "tz_offset": None,           # None = work it out from DST
-    "holidays": [],              # "YYYY-MM-DD", interim until the feed says
+    "holidays": [],              # only used when the feed sends no holiday
+    "feed_bad": ("IEX_FALLBACK", "ERROR"),
 }
 
 LEVELS = {
     "START": "ALARM", "STOPPED": "ALARM", "SIGNALS": "ALARM",
     "HALT": "ALARM", "FEED": "ALARM", "NOLINK": "ALARM",
-    "LOGIN": "WARN", "KEYS": "WARN",
+    "LOGIN": "WARN", "KEYS": "WARN", "FEEDMODE": "WARN",
 }
 
 PREFIX = {"india": "IND", "us": "US"}
@@ -101,6 +108,19 @@ def _within(hms, lo, hi):
     if not hms or not lo or not hi:
         return False
     return lo <= hms <= hi
+
+
+def feed_knows_holidays(data):
+    """True when the endpoint carries a usable holiday object."""
+    h = (data or {}).get("holiday")
+    return isinstance(h, dict) and "closed" in h
+
+
+def is_enabled(cfg, capable):
+    e = cfg.get("enabled", False)
+    if e == "auto":
+        return bool(capable)
+    return bool(e)
 
 
 def market_closed(data, cfg):
@@ -216,18 +236,35 @@ def evaluate(data, cfg):
             out.setdefault("KEYS", []).append(name)
 
     # ---- signals
-    if in_sig:
+    #
+    # When the whole status store is unreadable the signal file is in it, so
+    # sig_age goes null too. That is one fault, not two: report FEED and stay
+    # quiet about the signals.
+    store_down = any(not _is_account(a) for a in accounts
+                     if isinstance(a, dict) and not a.get("ok", False))
+
+    if in_sig and not store_down:
         age = data.get("sig_age")
         if age is None or age > cfg.get("sig_max_age", 300):
             out.setdefault("SIGNALS", []).append("age")
         for r in (data.get("signal_rows") or []):
             if isinstance(r, dict) and str(r.get("value")) == "ERR":
                 out.setdefault("SIGNALS", []).append(str(r.get("name", "?")))
+
+    # ---- the publisher's feed
+    #
+    # A silent fall-back to the single-exchange feed is what produced the
+    # 29-30 Oct TSLA divergence: live -8.3k on a day the backtest made +5.5k.
+    # Worth a chime when it happens rather than a weekly review.
+    if in_sig and not store_down:
+        mode = str(data.get("feed_mode") or "")
+        if mode and mode in (cfg.get("feed_bad") or ()):
+            out.setdefault("FEEDMODE", []).append(mode)
     return out
 
 
 NEEDS_POLLS = {"STOPPED": "stale_polls", "SIGNALS": "stale_polls",
-               "FEED": "feed_polls"}
+               "FEED": "feed_polls", "FEEDMODE": "stale_polls"}
 
 
 # -----------------------------------------------------------------------------
@@ -244,12 +281,18 @@ class Watchdog:
         self.last_good_ms = None
         self.link_bad = False
         self.had_any = False
+        self.capable = False     # has this endpoint ever sent a holiday object
 
     # ---- called on every poll result
     def update(self, data, ok, now_ms):
         cfg = self.cfg
-        if not cfg.get("enabled", False):
+        if ok and feed_knows_holidays(data):
+            self.capable = True      # sticky, so an outage does not switch us off
+
+        if not is_enabled(cfg, self.capable):
             self.firing = {}
+            self.counts = {}
+            self.announced = set()
             return
 
         if ok:
@@ -327,7 +370,7 @@ class Watchdog:
             return None, None
         pre = PREFIX.get(self.market, "")
         order = ("START", "STOPPED", "HALT", "SIGNALS", "FEED",
-                 "NOLINK", "LOGIN", "KEYS")
+                 "NOLINK", "FEEDMODE", "LOGIN", "KEYS")
         parts = []
         worst = "WARN"
         for code in order:
@@ -340,6 +383,8 @@ class Watchdog:
                 parts.append("%s DASHBOARD NOT REACHABLE" % pre)
             elif code == "SIGNALS":
                 parts.append("%s SIGNALS STALE" % pre)
+            elif code == "FEEDMODE":
+                parts.append("%s FEED MODE: %s" % (pre, names[0]))
             else:
                 parts.append("%s %s: %s" % (pre, code, ", ".join(names)))
         return "   |   ".join(parts), worst

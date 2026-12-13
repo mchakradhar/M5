@@ -270,6 +270,21 @@ def detail_pairs(a):
 
     if a.get("strategy"):
         out.append(("strategy", str(a["strategy"])))
+    if fl.get("version"):
+        out.append(("script", str(fl["version"])))
+
+    # F accounts: how the day is going against its target
+    if fl.get("day_target") is not None:
+        out.append(("day", "%s / %s" % (fl.get("day_realised", "-"),
+                                        fl.get("day_target"))))
+    if fl.get("side"):
+        out.append(("side", str(fl["side"])))
+
+    # ladder accounts: where in the ladder we are
+    if fl.get("rung") is not None:
+        d = fl.get("depth")
+        out.append(("rung", "%s%s" % (fl["rung"],
+                                      "  x%s" % d if d is not None else "")))
     if a.get("allocation"):
         out.append(("next size", CUR + str(a["allocation"])))
     pos = a.get("position") if isinstance(a.get("position"), dict) else {}
@@ -300,6 +315,8 @@ def detail_pairs(a):
         out.append(("this week", CUR + str(bk["this_week"])))
     if bk.get("weekly_pct") is not None:
         out.append(("weekly %", "%s%%" % bk["weekly_pct"]))
+    if bk.get("per_hit_pct") is not None:
+        out.append(("bank / hit", "%s%%" % bk["per_hit_pct"]))
     if bk.get("to_be_banked"):
         out.append(("to bank", CUR + str(bk["to_be_banked"])))
     if bk.get("trading_money"):
@@ -312,6 +329,8 @@ def detail_pairs(a):
         out.append(("assigned", CUR + str(bk["assigned_total"])))
     if bk.get("withdrawn_total"):
         out.append(("withdrawn", CUR + str(bk["withdrawn_total"])))
+    if bk.get("pending_out"):
+        out.append(("withdrawing", CUR + str(bk["pending_out"])))
     if bk.get("last_event"):
         out.append(("last event", str(bk["last_event"])))
     if bk.get("reseed_needed"):
@@ -560,6 +579,9 @@ def draw_totals(t, y):
                       ui.W - pad - 10, y + TOT_H - 16, C["alert"], C["panel2"])
 
 
+_pub_alert = ""
+
+
 def draw_footer(stamp, fails, err):
     C = ui.C
     pad, y = 12, ui.H - 20
@@ -573,6 +595,9 @@ def draw_footer(stamp, fails, err):
         ver, ota_err = "?", ""
     if fails:
         ui.text("FETCH FAIL x%d  %s" % (fails, err), pad, y + 3, C["alert"], C["bg"])
+    elif _pub_alert:
+        ui.text("PUBLISHER: " + ui.clip(_pub_alert, 420), pad, y + 3,
+                C["deesc"], C["bg"])
     else:
         ui.text("updated %s   |   build %s   |   tap header for home"
                 % (stamp, ver), pad, y + 3, C["faint"], C["bg"])
@@ -588,6 +613,9 @@ def draw_footer(stamp, fails, err):
 
 
 def render(d, stamp, fails, err):
+    global _pub_alert
+    pub = (d or {}).get("publisher")
+    _pub_alert = str(pub.get("alert") or "") if isinstance(pub, dict) else ""
     ui.start()
     try:
         draw_header(d)
