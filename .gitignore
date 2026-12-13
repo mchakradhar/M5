@@ -1,5 +1,8 @@
-# the device's own secrets -- never commit this
+# each device's own secrets -- never commit these.
+# config.py is the Tab5's, configM5S3.py the CoreS3 Lite's; both install to
+# the device as config.py, so they can share this folder on the PC.
 config.py
+configM5S3.py
 
 .venv/
 __pycache__/

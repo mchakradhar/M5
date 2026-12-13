@@ -56,7 +56,8 @@ INCLUDE_FILES = ("ota.py", "wifi_setup.py")
 SKIP = {
     "config.py", "config.example.py", "manifest.json", "release.py",
     "README.md", ".gitignore", "main.py", "bundle.json",
-    "main_cores3.py", "config.cores3.example.py", "diag.py", "probe_shape.py",
+    "main_cores3.py", "configM5S3.example.py", "configM5S3.py",
+    "diag.py", "probe_shape.py",
     "manifest_cores3.json", "bundle_cores3.json",
 }
 SKIP_EXT = (".pyc", ".pyo", ".md", ".bat", ".sh")

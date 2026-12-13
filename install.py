@@ -39,9 +39,14 @@ CORE = ["main.py", "ota.py", "wifi_setup.py"]
 
 # Which device this install is for. The file list comes from that device's
 # manifest, so a cable install and an over-the-air update always agree.
+# `config` is the name on THIS machine, so a Tab5 and a CoreS3 can share one
+# folder. On the device it is always installed as config.py -- each device
+# only ever holds its own, and every module imports plain `config`.
 DEVICES = {
-    "tab5":   {"manifest": "manifest.json",         "main": "main.py"},
-    "cores3": {"manifest": "manifest_cores3.json",  "main": "main_cores3.py"},
+    "tab5":   {"manifest": "manifest.json",
+               "main": "main.py",         "config": "config.py"},
+    "cores3": {"manifest": "manifest_cores3.json",
+               "main": "main_cores3.py",  "config": "configM5S3.py"},
 }
 
 
@@ -82,14 +87,18 @@ def main():
     port = sys.argv[1]
     device = pick_device(sys.argv)
     spec = DEVICES[device]
-    print("device: %s (main from %s)" % (device, spec["main"]))
+    print("device: %s   main <- %s   config <- %s"
+          % (device, spec["main"], spec["config"]))
     boot_only = "--main" in sys.argv
     wipe = "--wipe" in sys.argv
     clean = "--clean" in sys.argv or wipe
 
-    if not os.path.exists(os.path.join(ROOT, "config.py")):
-        print("config.py is missing.")
-        print("Copy config.example.py to config.py and fill in your Wi-Fi,")
+    cfg = spec["config"]
+    if not os.path.exists(os.path.join(ROOT, cfg)):
+        example = ("config.example.py" if device == "tab5"
+                   else "configM5S3.example.py")
+        print("%s is missing." % cfg)
+        print("Copy %s to %s and fill in your Wi-Fi," % (example, cfg))
         print("repo URL and dashboard URLs first.")
         return 1
 
@@ -121,10 +130,14 @@ def main():
         print("FAILED on %s" % spec["main"])
         return 1
 
-    for f in ["ota.py", "wifi_setup.py", "config.py"]:
+    for f in ["ota.py", "wifi_setup.py"]:
         if mp(port, "fs", "cp", f, ":" + f) != 0:
             print("FAILED on %s" % f)
             return 1
+
+    if mp(port, "fs", "cp", cfg, ":config.py") != 0:
+        print("FAILED on %s" % cfg)
+        return 1
 
     for f in APP:
         if mp(port, "fs", "cp", f, ":" + f) != 0:
