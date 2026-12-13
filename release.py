@@ -26,12 +26,38 @@ BUNDLE = os.path.join(ROOT, "bundle.json")
 
 # Shipped to the device. main.py is deliberately absent: it is the recovery
 # file and is only ever installed by cable.
+#
+# One repo, two devices. The alarm logic, the poller, the network and the
+# updater are identical on both; only the screen differs. A fix to a shared
+# file therefore reaches both devices from one commit, which is the whole
+# reason they live together.
+SHARED = ("ota.py", "wifi_setup.py",
+          "app/__init__.py", "app/ui.py", "app/net.py", "app/book.py",
+          "app/alarm.py", "app/watch.py", "app/updater.py")
+
+DEVICES = {
+    # the Tab5 keeps the original file names so it goes on updating untouched
+    "tab5": {
+        "manifest": "manifest.json",
+        "bundle": "bundle.json",
+        "files": SHARED + ("app/home.py", "app/india.py", "app/us.py"),
+    },
+    # CoreS3 Lite: status board only, so it carries none of the big screens
+    "cores3": {
+        "manifest": "manifest_cores3.json",
+        "bundle": "bundle_cores3.json",
+        "files": SHARED + ("app/status.py",),
+    },
+}
+
 INCLUDE_DIRS = ("app",)
 INCLUDE_FILES = ("ota.py", "wifi_setup.py")
 
 SKIP = {
     "config.py", "config.example.py", "manifest.json", "release.py",
     "README.md", ".gitignore", "main.py", "bundle.json",
+    "main_cores3.py", "config.cores3.example.py", "diag.py", "probe_shape.py",
+    "manifest_cores3.json", "bundle_cores3.json",
 }
 SKIP_EXT = (".pyc", ".pyo", ".md", ".bat", ".sh")
 SKIP_DIRS = {".git", ".venv", "__pycache__", ".stage", ".bak", "old"}
@@ -45,9 +71,12 @@ def sha256(path):
     return h.hexdigest()
 
 
-def collect():
+def collect(device=None):
+    want = DEVICES[device]["files"] if device else None
     files = {}
     for name in INCLUDE_FILES:
+        if want and name not in want:
+            continue
         p = os.path.join(ROOT, name)
         if os.path.exists(p):
             files[name] = {"sha256": sha256(p), "size": os.path.getsize(p)}
@@ -61,8 +90,53 @@ def collect():
                     continue
                 full = os.path.join(dirpath, fn)
                 rel = os.path.relpath(full, ROOT).replace("\\", "/")
+                if want and rel not in want:
+                    continue
                 files[rel] = {"sha256": sha256(full), "size": os.path.getsize(full)}
     return files
+
+
+def import_check(files):
+    """Every `from app.X import` / `import app.X` inside a shipped file must
+    resolve to a file this device also carries. Shipping app/india.py without
+    app/book.py would brick the device on the first boot after the update,
+    and nothing else here would have noticed."""
+    import re
+    bad = []
+    have = set(files)
+    pat = re.compile(r"^\s*(?:from\s+app\.(\w+)\s+import|import\s+app\.(\w+))",
+                     re.M)
+    for rel in sorted(files):
+        if not rel.endswith(".py"):
+            continue
+        with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
+            src = f.read()
+        for m in pat.finditer(src):
+            mod = m.group(1) or m.group(2)
+            need = "app/%s.py" % mod
+            if need not in have:
+                bad.append("%s imports %s, not in this device's file set"
+                           % (rel, need))
+    # `from app import X` form
+    # [^\S\n] is "whitespace but not a newline": without it the group runs
+    # on into the following lines and every later import looks like a name
+    pat2 = re.compile(r"^[^\S\n]*from[^\S\n]+app[^\S\n]+import[^\S\n]+"
+                      r"([A-Za-z_][\w]*(?:[^\S\n]*,[^\S\n]*[A-Za-z_][\w]*)*)", re.M)
+    for rel in sorted(files):
+        if not rel.endswith(".py"):
+            continue
+        with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
+            src = f.read()
+        for m in pat2.finditer(src):
+            for name in m.group(1).split(","):
+                name = name.strip()
+                if not name or name == "config":
+                    continue
+                need = "app/%s.py" % name
+                if need not in have:
+                    bad.append("%s imports app.%s, not in this device's file set"
+                               % (rel, name))
+    return sorted(set(bad))
 
 
 def compile_check(files):
@@ -92,64 +166,76 @@ def main():
     dry = "--dry-run" in sys.argv
     push = "--no-push" not in sys.argv and not dry
 
-    files = collect()
-    print("files to ship: %d" % len(files))
-    for rel in sorted(files):
-        print("  %-28s %6d  %s" % (rel, files[rel]["size"], files[rel]["sha256"][:12]))
-
-    bad = compile_check(files)
-    if bad:
-        print("\nREFUSING TO RELEASE -- these do not compile:")
-        for b in bad:
-            print("  " + b)
-        return 1
-
-    try:
-        with open(MANIFEST) as f:
-            old = json.load(f)
-    except Exception:
-        old = {"version": "0", "files": {}}
-
-    same = {k: v["sha256"] for k, v in files.items()} == \
-           {k: (v.get("sha256") if isinstance(v, dict) else v)
-            for k, v in old.get("files", {}).items()}
-    if same:
-        print("\nnothing changed since version %s" % old.get("version"))
-        return 0
-
     version = time.strftime("%Y.%m.%d.%H%M", time.localtime())
-    manifest = {
-        "version": version,
-        "built": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime()),
-        "files": files,
-    }
+    built = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
+    changed = False
+    plan = []
 
-    print("\nversion %s -> %s" % (old.get("version"), version))
-    if dry:
-        print("(dry run, nothing written)")
+    for device in sorted(DEVICES):
+        spec = DEVICES[device]
+        files = collect(device)
+
+        missing = [f for f in spec["files"] if f not in files]
+        if missing:
+            print("REFUSING: %s is missing %s" % (device, ", ".join(missing)))
+            return 1
+
+        bad = compile_check(files) + import_check(files)
+        if bad:
+            print("\nREFUSING TO RELEASE -- these do not compile:")
+            for b in bad:
+                print("  " + b)
+            return 1
+
+        try:
+            with open(os.path.join(ROOT, spec["manifest"])) as f:
+                old_m = json.load(f)
+        except Exception:
+            old_m = {"version": "0", "files": {}}
+
+        same = {k: v["sha256"] for k, v in files.items()} == \
+               {k: (v.get("sha256") if isinstance(v, dict) else v)
+                for k, v in old_m.get("files", {}).items()}
+
+        total = sum(v["size"] for v in files.values())
+        print("%-8s %2d files  %5d bytes  %s" % (
+            device, len(files), total, "unchanged" if same else "CHANGED"))
+        for rel in sorted(files):
+            print("    %-24s %6d" % (rel, files[rel]["size"]))
+
+        if not same:
+            changed = True
+        plan.append((device, spec, files, old_m.get("version")))
+
+    if not changed:
+        print("\nnothing changed on either device")
         return 0
 
-    with open(MANIFEST, "w") as f:
-        json.dump(manifest, f, indent=2, sort_keys=True)
-        f.write("\n")
-    print("wrote manifest.json")
+    if dry:
+        print("\n(dry run, nothing written)")
+        return 0
 
-    # bundle.json holds every shipped file's source in one object, so the
-    # device needs a single HTTPS request per update instead of one per file.
-    # The ESP32-C6 radio chokes on rapid consecutive TLS handshakes.
-    bundle = {"version": version, "files": {}}
-    for rel in sorted(files):
-        with open(os.path.join(ROOT, rel), "r", encoding="utf-8") as f:
-            bundle["files"][rel] = f.read()
-    with open(BUNDLE, "w", encoding="utf-8") as f:
-        json.dump(bundle, f, sort_keys=True)
-        f.write("\n")
-    print("wrote bundle.json (%d KB)" % (os.path.getsize(BUNDLE) // 1024))
+    for device, spec, files, prev in plan:
+        manifest = {"version": version, "built": built, "device": device,
+                    "files": files}
+        with open(os.path.join(ROOT, spec["manifest"]), "w") as f:
+            json.dump(manifest, f, indent=2, sort_keys=True)
+            f.write("\n")
+
+        bundle = {"version": version, "device": device, "files": {}}
+        for rel in sorted(files):
+            with open(os.path.join(ROOT, rel), "r", encoding="utf-8") as f:
+                bundle["files"][rel] = f.read()
+        with open(os.path.join(ROOT, spec["bundle"]), "w", encoding="utf-8") as f:
+            json.dump(bundle, f, sort_keys=True)
+            f.write("\n")
+        print("wrote %s and %s  (%s -> %s)" % (
+            spec["manifest"], spec["bundle"], prev, version))
 
     if run(["git", "add", "-A"]) == 0 and \
        run(["git", "commit", "-m", "release %s" % version]) == 0 and push:
         run(["git", "push"])
-        print("\npushed. The Tab5 picks this up at its next check.")
+        print("\npushed. Both devices pick this up at their next check.")
     return 0
 
 

@@ -257,11 +257,14 @@ def check_and_install(config):
 
     headers = _headers(config)
 
+    man_name = ota_cfg.get("manifest", "manifest.json")
+    bun_name = ota_cfg.get("bundle", "bundle.json")
+
     manifest = None
     e = None
     for attempt in range(3):
         try:
-            raw = _get(_raw_url(config, "manifest.json"), headers)
+            raw = _get(_raw_url(config, man_name), headers)
             manifest = json.loads(raw)
             e = None
             break
@@ -317,7 +320,7 @@ def check_and_install(config):
     bundle = None
     for attempt in range(3):
         try:
-            raw = _get(_raw_url(config, "bundle.json"), headers)
+            raw = _get(_raw_url(config, bun_name), headers)
             bundle = json.loads(raw)
             break
         except Exception as exc:

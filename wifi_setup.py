@@ -113,46 +113,59 @@ def _pick_network(touch, wlan):
     while True:
         ui.fill_screen(C["bg"])
         ui.rect(0, 0, ui.W, 6, C["spine"])
-        ui.font(40)
-        ui.text("Choose a network", 24, 24, C["text"], C["bg"])
+        ui.font(24 if ui.W < 640 else 40)
+        ui.text("Choose a network", 8 if ui.W < 640 else 24,
+                6 if ui.W < 640 else 24, C["text"], C["bg"])
 
-        ui.font(18)
-        ui.rrect_line(ui.W - 300, 30, 120, 44, 6, C["line"])
-        ui.text_center("RESCAN", ui.W - 240, 42, C["muted"], C["bg"])
-        ui.rrect_line(ui.W - 160, 30, 120, 44, 6, C["line"])
-        ui.text_center("CANCEL", ui.W - 100, 42, C["muted"], C["bg"])
+        small = ui.W < 640
+        bw, bh = (74, 26) if small else (120, 44)
+        by = 6 if small else 30
+        bx2 = ui.W - bw - 6
+        bx1 = bx2 - bw - 6
+        ui.font(12 if small else 18)
+        ui.rrect_line(bx1, by, bw, bh, 6, C["line"])
+        ui.text_center("RESCAN", bx1 + bw // 2, by + (bh - ui.fh()) // 2,
+                       C["muted"], C["bg"])
+        ui.rrect_line(bx2, by, bw, bh, 6, C["line"])
+        ui.text_center("CANCEL", bx2 + bw // 2, by + (bh - ui.fh()) // 2,
+                       C["muted"], C["bg"])
 
-        top = 96
-        rh = 50
+        small = ui.W < 640
+        top = 58 if small else 96
+        rh = 30 if small else 50
         if not nets:
-            ui.font(24)
+            ui.font(18 if small else 24)
             ui.text("no networks found", 24, top + 10, C["faint"], C["bg"])
 
         for i, (ssid, rssi) in enumerate(nets):
             y = top + i * rh
             if y + rh > ui.H - 10:
                 break
-            ui.rrect_fill(20, y, ui.W - 40, rh - 6, 6, C["panel"])
-            ui.font(24)
-            ui.text(ui.clip(ssid, ui.W - 260), 38, y + 8, C["text"], C["panel"])
-            ui.font(18)
+            ui.rrect_fill(8 if small else 20, y, ui.W - (16 if small else 40),
+                          rh - 4, 6, C["panel"])
+            ui.font(18 if small else 24)
+            ui.text(ui.clip(ssid, ui.W - (110 if small else 260)),
+                    16 if small else 38, y + (4 if small else 8),
+                    C["text"], C["panel"])
+            ui.font(12 if small else 18)
             bars = 4 if rssi > -55 else 3 if rssi > -65 else 2 if rssi > -75 else 1
-            ui.text_right("%s  %ddBm" % ("|" * bars, rssi), ui.W - 40, y + 12,
-                          C["muted"], C["panel"])
+            ui.text_right("%s %d" % ("|" * bars, rssi),
+                          ui.W - (16 if small else 40),
+                          y + (6 if small else 12), C["muted"], C["panel"])
 
         # wait for a tap
         while True:
             M5.update()
             tap = touch.poll()
             if tap:
-                if ui.hit(tap, ui.W - 300, 30, 120, 44):
+                if ui.hit(tap, bx1, by, bw, bh):
                     nets = _scan(wlan)
                     break
-                if ui.hit(tap, ui.W - 160, 30, 120, 44):
+                if ui.hit(tap, bx2, by, bw, bh):
                     return None
                 for i, (ssid, _r) in enumerate(nets):
                     y = top + i * rh
-                    if ui.hit(tap, 20, y, ui.W - 40, rh - 6):
+                    if ui.hit(tap, 0, y, ui.W, rh - 4):
                         return ssid
             time.sleep_ms(40)
 
@@ -165,15 +178,24 @@ def _keyboard(touch, ssid):
     shift = False
     syms = False
 
-    kw, kh, gap = 112, 76, 8
-    ktop = 300
+    # every size comes from the screen: ten keys across 1280 px and across
+    # 320 px are different objects
+    small = ui.W < 640
+    gap = 3 if small else 8
+    side = 6 if small else 0
+    kw = (ui.W - 2 * side - 9 * gap) // 10
+    kh = 30 if small else 76
+    ktop = 56 if small else 300
+    kfont = 18 if small else 24
+    ebox_y = 22 if small else 140
+    ebox_h = 26 if small else 64
 
     def layout():
         src = SYMS if syms else ROWS
         keys = []
         for r, row in enumerate(src):
             total = len(row) * kw + (len(row) - 1) * gap
-            x0 = (ui.W - total) // 2
+            x0 = max(side, (ui.W - total) // 2)
             for c, ch in enumerate(row):
                 label = ch.upper() if (shift and not syms) else ch
                 keys.append((label, x0 + c * (kw + gap), ktop + r * (kh + gap), kw, kh))
@@ -181,37 +203,49 @@ def _keyboard(touch, ssid):
 
     while True:
         ui.fill_screen(C["bg"])
-        ui.rect(0, 0, ui.W, 6, C["spine"])
-        ui.font(24)
-        ui.text("Password for", 24, 30, C["muted"], C["bg"])
-        ui.font(40)
-        ui.text(ui.clip(ssid, ui.W - 60), 24, 66, C["text"], C["bg"])
+        ui.rect(0, 0, ui.W, 4 if small else 6, C["spine"])
+        if small:
+            ui.font(12)
+            ui.text(ui.clip("Password for " + ssid, ui.W - 90), 6, 7,
+                    C["muted"], C["bg"])
+        else:
+            ui.font(24)
+            ui.text("Password for", 24, 30, C["muted"], C["bg"])
+            ui.font(40)
+            ui.text(ui.clip(ssid, ui.W - 60), 24, 66, C["text"], C["bg"])
 
-        # entry box
-        ui.rrect_fill(24, 140, ui.W - 48, 64, 8, C["panel"])
-        ui.rrect_line(24, 140, ui.W - 48, 64, 8, C["line"])
-        ui.font(40)
+        ex = side if small else 24
+        ew = ui.W - 2 * ex - (86 if small else 226)
+        ui.rrect_fill(ex, ebox_y, ew, ebox_h, 6, C["panel"])
+        ui.rrect_line(ex, ebox_y, ew, ebox_h, 6, C["line"])
+        ui.font(18 if small else 40)
         shown = ("*" * len(buf)) if len(buf) > 0 else ""
-        ui.text(ui.clip(shown, ui.W - 90), 40, 150, C["text"], C["panel"])
+        ui.text(ui.clip(shown, ew - 12), ex + 8,
+                ebox_y + (ebox_h - ui.fh()) // 2, C["text"], C["panel"])
 
         keys = layout()
-        ui.font(24)
+        ui.font(kfont)
         for label, x, y, w, h in keys:
             ui.rrect_fill(x, y, w, h, 6, C["panel"])
             ui.text_center(label, x + w // 2, y + (h - ui.fh()) // 2, C["text"], C["panel"])
 
-        # function row
+        # function row, spread evenly whatever the width
         fy = ktop + 4 * (kh + gap)
-        fw = 200
-        fns = [("SHIFT", 40), ("123" if not syms else "abc", 260),
-               ("DEL", 480), ("SPACE", 700), ("CANCEL", 920)]
+        labels = ["SHIFT", "123" if not syms else "abc", "DEL", "SPACE", "CANCEL"]
+        fw = (ui.W - 2 * side - 4 * gap) // 5
+        fns = [(lab, side + i * (fw + gap)) for i, lab in enumerate(labels)]
+        ui.font(12 if small else 24)
         for label, x in fns:
-            ui.rrect_fill(x, fy, fw - 20, kh, 6, C["panel2"])
-            ui.text_center(label, x + (fw - 20) // 2, fy + (kh - ui.fh()) // 2,
+            ui.rrect_fill(x, fy, fw, kh, 6, C["panel2"])
+            ui.text_center(label, x + fw // 2, fy + (kh - ui.fh()) // 2,
                            C["muted"], C["panel2"])
-        ui.rrect_fill(ui.W - 250, 140, 210, 64, 8, C["growth"])
-        ui.font(24)
-        ui.text_center("CONNECT", ui.W - 145, 158, C["bg"], C["growth"])
+
+        cw = 80 if small else 210
+        cx = ui.W - cw - (side if small else 40)
+        ui.rrect_fill(cx, ebox_y, cw, ebox_h, 6, C["growth"])
+        ui.font(12 if small else 24)
+        ui.text_center("CONNECT", cx + cw // 2,
+                       ebox_y + (ebox_h - ui.fh()) // 2, C["bg"], C["growth"])
 
         dirty = False
         while not dirty:
@@ -221,7 +255,7 @@ def _keyboard(touch, ssid):
                 time.sleep_ms(40)
                 continue
 
-            if ui.hit(tap, ui.W - 250, 140, 210, 64):
+            if ui.hit(tap, cx, ebox_y, cw, ebox_h):
                 return buf
 
             hit_key = False
@@ -237,7 +271,7 @@ def _keyboard(touch, ssid):
                 continue
 
             for label, x in fns:
-                if ui.hit(tap, x, fy, fw - 20, kh):
+                if ui.hit(tap, x, fy, fw, kh):
                     if label == "SHIFT":
                         shift = not shift
                     elif label in ("123", "abc"):

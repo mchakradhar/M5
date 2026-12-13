@@ -76,9 +76,10 @@ LEVELS = {
     "START": "ALARM", "STOPPED": "ALARM", "SIGNALS": "ALARM",
     "HALT": "ALARM", "FEED": "ALARM", "NOLINK": "ALARM",
     "LOGIN": "WARN", "KEYS": "WARN", "FEEDMODE": "WARN",
+    "MAINS": "ALARM", "BATTERY": "WARN",
 }
 
-PREFIX = {"india": "IND", "us": "US"}
+PREFIX = {"india": "IND", "us": "US", "device": ""}
 
 
 def cfg_for(market, config):
@@ -369,8 +370,8 @@ class Watchdog:
         if not self.firing:
             return None, None
         pre = PREFIX.get(self.market, "")
-        order = ("START", "STOPPED", "HALT", "SIGNALS", "FEED",
-                 "NOLINK", "FEEDMODE", "LOGIN", "KEYS")
+        order = ("MAINS", "START", "STOPPED", "HALT", "SIGNALS", "FEED",
+                 "NOLINK", "FEEDMODE", "BATTERY", "LOGIN", "KEYS")
         parts = []
         worst = "WARN"
         for code in order:
@@ -380,13 +381,14 @@ class Watchdog:
                 worst = "ALARM"
             names = self.firing[code]
             if code == "NOLINK":
-                parts.append("%s DASHBOARD NOT REACHABLE" % pre)
+                parts.append(("%s DASHBOARD NOT REACHABLE" % pre).strip())
             elif code == "SIGNALS":
                 parts.append("%s SIGNALS STALE" % pre)
             elif code == "FEEDMODE":
                 parts.append("%s FEED MODE: %s" % (pre, names[0]))
             else:
-                parts.append("%s %s: %s" % (pre, code, ", ".join(names)))
+                parts.append(("%s %s: %s" % (pre, code,
+                                             ", ".join(names))).strip())
         return "   |   ".join(parts), worst
 
 
@@ -490,3 +492,24 @@ def handle_touch(dogs, tap, now_ms):
             d.silence(now_ms)
             return True
     return False
+
+
+def local(dog, code, names):
+    """Raise or clear a device-side condition -- something the feed cannot
+    tell us, such as mains power. Reuses the Watchdog's banner and sound so
+    a power cut behaves exactly like any other alarm."""
+    cur = dict(dog.firing)
+    if names:
+        if cur.get(code) != names:
+            dog.silenced_ms = None      # a new fault sounds even after a touch
+        cur[code] = list(names)
+    elif code in cur:
+        del cur[code]
+    else:
+        return
+    dog.firing = cur
+
+
+def device_dog():
+    return Watchdog("device", {"enabled": True, "tone": "ind", "volume": 100,
+                               "repeat_after_touch_min": 10, "quiet": []})
