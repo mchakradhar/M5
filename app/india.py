@@ -12,8 +12,8 @@ import M5
 import time
 
 from app import ui
-from app import net
 from app import updater
+from app import watch
 
 import config
 
@@ -632,50 +632,55 @@ def signal_key(d):
 
 
 # -----------------------------------------------------------------------------
-def run(cfg=None):
+def run(cfg=None, market="india"):
+    """Renders one market. Fetching for BOTH markets happens in app.watch, so
+    the watchdog keeps running whichever screen is in front."""
     global _last_sig_key
     cfg = cfg or config.INDIA
     touch = ui.Touch()
     ui.fill_screen(ui.C["bg"])
     ui.splash(TITLE, ui.C["muted"], "loading...")
 
-    last_data = None
-    fails = 0
-    err = ""
-    next_poll = time.ticks_ms()
+    watch.start(config)
+    watch.tick(config, focus=market, force=market)
+
+    last_drawn = None
+    next_render = time.ticks_ms()
 
     while True:
         M5.update()
         tap = touch.poll()
         if tap:
-            if ui.hit(tap, 0, 0, ui.W, 58):      # header -> home
+            if watch.touched(tap):            # swallowed by the alarm banner
+                tap = None
+            elif ui.hit(tap, 0, 0, ui.W, 58):  # header -> home
                 return "home"
-            next_poll = time.ticks_ms()           # anywhere else -> refresh now
+            else:
+                watch.tick(config, focus=market, force=market)
+                next_render = time.ticks_ms()
 
-        if time.ticks_diff(time.ticks_ms(), next_poll) >= 0:
-            # installs and resets if a new release is out; never returns then
-            updater.maybe_check(config)
+        # installs and resets if a new release is out; never returns then
+        updater.maybe_check(config)
 
-            d, e = net.fetch_json(cfg["url"], cfg.get("headers"))
+        if watch.tick(config, focus=market):
+            next_render = time.ticks_ms()
+
+        watch.sound(config)
+
+        if time.ticks_diff(time.ticks_ms(), next_render) >= 0:
+            d = watch.data(market)
+            fails, err = watch.failure(market)
             if d:
-                fails, err = 0, ""
-                last_data = d
                 apply_quiet_hours(d)
                 k = signal_key(d)
-                if config.ALERTS.get("beep_on_signal_change") and _last_sig_key and k != _last_sig_key:
+                if (config.ALERTS.get("beep_on_signal_change")
+                        and _last_sig_key and k != _last_sig_key):
                     ui.beep(2000, 90, config.ALERTS.get("beep_volume", 60))
                 _last_sig_key = k
-                render(d, str(d.get("current_time_str", ""))[11:19], 0, "")
-                delay = cfg.get("refresh_s", 30)
-            else:
-                fails += 1
-                err = e or "?"
-                if last_data:
-                    render(last_data, str(last_data.get("current_time_str", ""))[11:19],
-                           fails, err)
-                else:
-                    ui.splash("fetch failed", ui.C["alert"], err)
-                delay = 5
-            next_poll = time.ticks_add(time.ticks_ms(), delay * 1000)
+                render(d, str(d.get("current_time_str", ""))[11:19], fails, err)
+            elif fails:
+                ui.splash("fetch failed", ui.C["alert"], err)
+            watch.banner()
+            next_render = time.ticks_add(time.ticks_ms(), 1000)
 
         time.sleep_ms(50)

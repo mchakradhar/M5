@@ -25,7 +25,6 @@ import time
 
 from app import ui
 from app import india
-from app import net
 
 import config
 
@@ -65,7 +64,11 @@ def run():
     cfg = config.US
     try:
         # probe once; if the route isn't there yet, show the waiting panel
-        d, err = net.fetch_json(cfg["url"], cfg.get("headers"))
+        from app import watch
+        watch.start(config)
+        watch.tick(config, focus="us", force="us")
+        d = watch.data("us")
+        _, err = watch.failure("us")
         if d is None:
             touch = ui.Touch()
             _waiting(err)
@@ -75,14 +78,18 @@ def run():
                 tap = touch.poll()
                 if tap:
                     return "home"
+                watch.tick(config, focus="us")
+                watch.sound(config)
                 if time.ticks_diff(time.ticks_ms(), shown) > 15000:
-                    d, err = net.fetch_json(cfg["url"], cfg.get("headers"))
+                    watch.tick(config, focus="us", force="us")
+                    d = watch.data("us")
+                    _, err = watch.failure("us")
                     if d is not None:
                         break
                     _waiting(err)
                     shown = time.ticks_ms()
                 time.sleep_ms(60)
 
-        return india.run(cfg)
+        return india.run(cfg, market="us")
     finally:
         india.TITLE, india.CUR, india.TZ, india.SIGNAL_COL = prev

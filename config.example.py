@@ -95,3 +95,51 @@ QUIET_HOURS = {
     "bright_to": "15:45",
     "dim_brightness": 25,
 }
+
+
+# --- Watchdog alarms -------------------------------------------------------
+# Sounds when the trading scripts are not running, so a failed morning is
+# noticed in minutes rather than the next day. Specs:
+#   claude/tab5-india-alarm-spec-14-dec-2026.md
+#   claude/tab5-us-alarm-spec-14-dec-2026.md
+#
+# Both blocks are OPTIONAL. Leave them out entirely and the device uses the
+# defaults in app/alarm.py: India on, US off. Name only the keys you want to
+# change.
+#
+# quiet = codes that show a banner but make no sound, e.g.
+#   ["STOPPED", "SIGNALS"] to let only START wake you at night.
+# Codes: START STOPPED SIGNALS HALT FEED NOLINK LOGIN KEYS
+
+ALARM_IND = {
+    "enabled": True,
+    "start": "09:17:00",          # START / STOPPED / FEED from here (IST)
+    "end": "15:10:00",            # nothing after this: the scripts stop 15:12
+    "sig_max_age": 300,
+    "stale_polls": 4,             # polls in a row before STOPPED / SIGNALS
+    "feed_polls": 6,
+    "repeat_after_touch_min": 10, # 0 = do not repeat that day
+    "volume": 100,
+    "quiet": [],
+}
+
+# OFF until /livedata_us/ sends holiday.closed -- without it the device would
+# sound START on the morning of all ten US market holidays. See the US spec.
+# To run it before then, set enabled True and keep `holidays` up to date.
+ALARM_US = {
+    "enabled": False,
+    "start": "09:33:00",          # ET
+    "end": "15:45:00",
+    "sig_max_age": 420,           # 5-minute bars, not India's per-second writes
+    "stale_polls": 4,
+    "feed_polls": 6,
+    "repeat_after_touch_min": 10,
+    "volume": 100,
+    "quiet": [],
+    "holidays": [                 # interim; delete once the endpoint says so
+        "2026-12-25",
+        "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26",
+        "2027-05-31", "2027-06-18", "2027-07-05", "2027-09-06",
+        "2027-11-25", "2027-12-24",
+    ],
+}

@@ -15,6 +15,7 @@ import machine
 from app import ui
 from app import net
 from app import updater
+from app import watch
 
 import config
 
@@ -106,18 +107,26 @@ def choose():
         if remaining != last_drawn and remaining % 10 == 0:
             updater.maybe_check(config)
 
+        # both endpoints keep being polled while the chooser is up
+        watch.tick(config)
+        watch.sound(config)
+
         if remaining != last_drawn:
             try:
                 clock = net.hhmmss(net.local_tuple(config.INDIA_TZ_OFFSET)) + " IST"
             except Exception:
                 clock = ""
             _draw(remaining, choice, reason, clock)
+            watch.banner()
             last_drawn = remaining
 
         if remaining == 0:
             return choice
 
         tap = touch.poll()
+        if tap and watch.touched(tap):
+            last_drawn = -1               # banner consumed it; redraw
+            tap = None
         if tap:
             if ui.hit(tap, pad, py, pw, ph):
                 return "india"
@@ -145,6 +154,7 @@ def run(settle_ms=20000, on_settled=None):
     ui.brightness(getattr(config, "BRIGHTNESS", 130))
 
     net.ntp_sync(getattr(config, "NTP_HOST", "pool.ntp.org"), force=True)
+    watch.start(config)
     updater.arm()      # boot already checked; start the in-app clock now
 
     started = time.ticks_ms()
