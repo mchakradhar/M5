@@ -66,6 +66,14 @@ def _detect_base():
 BASE = _detect_base()
 
 
+def _alog(kind, **fields):
+    try:
+        from app import alog
+        alog.event(kind, **fields)
+    except Exception:
+        pass
+
+
 def _p_(path):
     """Absolute on-device path for a repo-relative path."""
     return BASE + "/" + str(path).lstrip("/")
@@ -276,6 +284,7 @@ def check_and_install(config):
         global LAST_ERROR
         msg = str(e)
         LAST_ERROR = "manifest: %s" % msg[:40]
+        _alog("ota_fail", reason=LAST_ERROR)
         _p("manifest unreachable: %s" % msg)
         if "401" in msg or "403" in msg or "404" in msg:
             # with a private repo this is almost always an expired or
@@ -288,12 +297,14 @@ def check_and_install(config):
     local = local_version()
     if remote == local:
         LAST_ERROR = ""
+        _alog("ota_fail", reason=LAST_ERROR)
         _p("up to date (%s)" % local)
         return False
 
     bad = bad_version()
     if remote == bad:
         LAST_ERROR = "quarantined %s" % remote
+        _alog("ota_fail", reason=LAST_ERROR)
         _p("%s crash-looped before; waiting for a newer release" % remote)
         return False
 
@@ -329,6 +340,7 @@ def check_and_install(config):
             time.sleep(2 * (attempt + 1))
     if bundle is None:
         LAST_ERROR = "bundle unreachable"
+        _alog("ota_fail", reason=LAST_ERROR)
         _p("bundle unreachable -- leaving current version in place")
         return False
 
@@ -340,12 +352,14 @@ def check_and_install(config):
         want = meta.get("sha256") if isinstance(meta, dict) else meta
         if path not in contents:
             LAST_ERROR = "bundle missing %s" % path
+            _alog("ota_fail", reason=LAST_ERROR)
             _p("bundle is missing %s" % path)
             return False
         data = contents[path].encode("utf-8")
         got = _sha256_bytes(data)
         if want and got and got != want:
             LAST_ERROR = "checksum %s" % path
+            _alog("ota_fail", reason=LAST_ERROR)
             _p("checksum mismatch %s" % path)
             return False
         blobs[path] = data
@@ -389,6 +403,7 @@ def check_and_install(config):
                 f.write(data)
         except Exception as e:
             LAST_ERROR = "write %s: %s" % (path, str(e)[:30])
+            _alog("ota_fail", reason=LAST_ERROR)
             _p("write failed %s: %s" % (path, e))
             _p("filesystem may be full; rolling back")
             rollback()

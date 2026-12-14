@@ -223,7 +223,15 @@ if _TAB5:
     OTA["manifest"] = "manifest.json"
     OTA["bundle"] = "bundle.json"
 
-    HOME = {"auto_select_s": 30, "default": "india"}
+    HOME = {
+        "auto_select_s": 30,
+        "default": "india",
+        # hand the screen back to the chooser when the OTHER market opens,
+        # so the Tab5 does not sit on India all through the US session
+        "auto_switch": True,
+        # a market picked by hand sticks this long before auto_switch applies
+        "manual_hold_min": 60,
+    }
 
     # India time, from the device's own clock. Set enabled False to hold one
     # brightness all day.

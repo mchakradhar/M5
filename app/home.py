@@ -20,6 +20,34 @@ from app import watch
 import config
 
 
+_manual_until = None
+
+
+def manual_hold():
+    """True while a hand-picked market should stick.
+
+    Without this the auto-switch would drag the screen straight back: you
+    tap INDIA during the US session and one loop later the clock says US."""
+    if _manual_until is None:
+        return False
+    return time.ticks_diff(_manual_until, time.ticks_ms()) > 0
+
+
+def _hold_minutes():
+    return (getattr(config, "HOME", {}) or {}).get("manual_hold_min", 60)
+
+
+def _mark_manual():
+    global _manual_until
+    mins = _hold_minutes()
+    _manual_until = time.ticks_add(time.ticks_ms(), int(mins) * 60000)
+    try:
+        from app import alog
+        alog.event("manual_pick", hold_min=mins)
+    except Exception:
+        pass
+
+
 def _auto_choice():
     m = net.which_market(config)
     if m:
@@ -230,8 +258,10 @@ def choose():
             tap = None
         if tap:
             if ui.hit(tap, pad, py, pw, ph):
+                _mark_manual()
                 return "india"
             if ui.hit(tap, pad + pw + gap, py, pw, ph):
+                _mark_manual()
                 return "us"
             if ui.hit(tap, 0, ui.H - g["corner_h"],
                        g["corner_w"], g["corner_h"]):
@@ -267,6 +297,11 @@ def run(settle_ms=20000, on_settled=None):
     ui.boot(getattr(config, "THEME", "dark"))
     ui.probe()
     _apply_display_settings()
+    try:
+        from app import alog
+        alog.boot(config, ui, net)
+    except Exception as e:
+        print("[alog] boot log failed:", e)
 
     net.ntp_sync(getattr(config, "NTP_HOST", "pool.ntp.org"), force=True)
     watch.start(config)

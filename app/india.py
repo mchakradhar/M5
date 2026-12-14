@@ -817,6 +817,56 @@ def signal_key(d):
 
 
 # -----------------------------------------------------------------------------
+_switch_since = None
+
+
+def _should_hand_over(market):
+    """True when the OTHER market has opened and this one has not.
+
+    The Tab5 sat on the India screen through the whole US session because
+    nothing ever took it back to the chooser: a screen only returned on a
+    header tap. The chooser picks by the clock, so handing control back is
+    all that is needed -- and it waits for a settled minute so a flapping
+    clock cannot bounce the screen back and forth."""
+    global _switch_since
+    if not (getattr(config, "HOME", {}) or {}).get("auto_switch", True):
+        return False
+    if home_manual_hold():
+        _switch_since = None
+        return False
+    try:
+        now = net.which_market(config)
+    except Exception:
+        return False
+    if not now or now == market:
+        _switch_since = None
+        return False
+    t = time.ticks_ms()
+    if _switch_since is None:
+        _switch_since = t
+        return False
+    if time.ticks_diff(t, _switch_since) < 60000:
+        return False
+    _switch_since = None
+    try:
+        from app import alog
+        alog.event("market_switch", frm=market, to=now,
+                   note="the other market opened")
+    except Exception:
+        pass
+    return True
+
+
+def home_manual_hold():
+    """A market picked by hand sticks for a while, so the auto-switch does
+    not immediately drag the screen back."""
+    try:
+        from app import home
+        return home.manual_hold()
+    except Exception:
+        return False
+
+
 def run(cfg=None, market="india"):
     """Renders one market. Fetching for BOTH markets happens in app.watch, so
     the watchdog keeps running whichever screen is in front."""
@@ -851,6 +901,9 @@ def run(cfg=None, market="india"):
 
         # installs and resets if a new release is out; never returns then
         updater.maybe_check(config)
+
+        if _should_hand_over(market):
+            return "home"
 
         if watch.tick(config, focus=market):
             forced = True

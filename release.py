@@ -33,7 +33,7 @@ BUNDLE = os.path.join(ROOT, "bundle.json")
 # reason they live together.
 SHARED = ("ota.py", "wifi_setup.py",
           "app/__init__.py", "app/ui.py", "app/net.py", "app/book.py",
-          "app/alarm.py", "app/watch.py", "app/updater.py")
+          "app/alarm.py", "app/watch.py", "app/updater.py", "app/alog.py")
 
 DEVICES = {
     # the Tab5 keeps the original file names so it goes on updating untouched
@@ -222,6 +222,64 @@ def import_check(files):
     return sorted(set(bad))
 
 
+def toplevel_check(files):
+    """Catch a module-level call to something defined further down.
+
+    A sed that added a log hook put one at the top of ota.py, above the
+    function it called. py_compile is happy with that -- it is only a
+    NameError at import time, on the device, after the update has already
+    replaced the working copy. That is a brick, and nothing here would have
+    stopped it."""
+    import ast
+    bad = []
+    for rel in files:
+        path = os.path.join(ROOT, rel)
+        if not path.endswith(".py") or not os.path.exists(path):
+            continue
+        try:
+            tree = ast.parse(open(path, encoding="utf-8").read(), rel)
+        except Exception:
+            continue                     # compile_check reports syntax
+        known = set(dir(__builtins__)) | {"__name__", "__file__"}
+        def calls(node):
+            """Calls this statement makes when the module is imported --
+            so not the ones inside a def, which run later."""
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef,
+                                 ast.Lambda)):
+                return
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                yield node
+            for child in ast.iter_child_nodes(node):
+                for c in calls(child):
+                    yield c
+
+        for node in tree.body:
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef,
+                                     ast.ClassDef)):
+                for sub in calls(node):
+                    n = sub.func.id
+                    if n not in known and not n[0].isupper():
+                        bad.append("%s line %d: calls %s() before it is "
+                                   "defined" % (rel, sub.lineno, n))
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef,
+                                 ast.ClassDef)):
+                known.add(node.name)
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                for al in node.names:
+                    known.add((al.asname or al.name).split(".")[0])
+            elif isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+                for t in ast.walk(node):
+                    if isinstance(t, ast.Name) and isinstance(t.ctx, ast.Store):
+                        known.add(t.id)
+            elif isinstance(node, (ast.If, ast.Try, ast.For, ast.While)):
+                for t in ast.walk(node):
+                    if isinstance(t, ast.Name) and isinstance(t.ctx, ast.Store):
+                        known.add(t.id)
+                    elif isinstance(t, (ast.FunctionDef, ast.ClassDef)):
+                        known.add(t.name)
+    return bad
+
+
 def render_check(files):
     """Run the off-device test suites: every screen drawn against a fake
     canvas, and the alarm's sound path.
@@ -233,7 +291,8 @@ def render_check(files):
     if not any(f.startswith("app/") for f in files):
         return []
     bad = []
-    for name in ("test_render.py", "test_sound.py"):
+    for name in ("test_alarm.py", "test_watch.py", "test_render.py",
+                 "test_sound.py"):
         path = os.path.join(ROOT, name)
         if not os.path.exists(path):
             continue
@@ -288,7 +347,8 @@ def main():
             return 1
 
         bad = (compile_check(files) + import_check(files)
-               + layout_check(files) + render_check(files))
+               + toplevel_check(files) + layout_check(files)
+               + render_check(files))
         if bad:
             print("\nREFUSING TO RELEASE -- the release is not safe to ship:")
             for b in bad:

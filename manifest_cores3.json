@@ -1,5 +1,5 @@
 {
-  "built": "2026-12-14 05:02:00",
+  "built": "2026-12-14 16:37:11",
   "device": "cores3",
   "files": {
     "app/__init__.py": {
@@ -7,20 +7,24 @@
       "size": 0
     },
     "app/alarm.py": {
-      "sha256": "f2f59f0e07d906e11e08e39e85b7c350b5933483567f1da06d87f89b067b4577",
-      "size": 17718
+      "sha256": "779b21317e33471be5e07e0c933c647d106b65b43819edd4d186f51c75d1efdd",
+      "size": 24543
+    },
+    "app/alog.py": {
+      "sha256": "c152223bad90752f7e93b52a59cbc7c171083b965d7b5a2af8ea123e3527bd28",
+      "size": 6669
     },
     "app/book.py": {
       "sha256": "22387c2695bd102d21d06d8ec1fc9690d6ff32bd68f3c428582584e003c0a339",
       "size": 3116
     },
     "app/net.py": {
-      "sha256": "c87f1b0df5222d85e1f3003896f297b74d055678fd6cda96709ffe18893d76d3",
-      "size": 5663
+      "sha256": "8391a1d1a4e811d3236ca479f058cc911a2fab9dc7ec27eb812654d5da8c056c",
+      "size": 5976
     },
     "app/status.py": {
-      "sha256": "c16e17c17173df624f81e7d25fb3ae28b1ca0c8581c2e733cc90b6bac2ab0d50",
-      "size": 12605
+      "sha256": "d64121ec6a39c56e9d81a9614f7bce79fec316f944eece6385d816f468fad2f1",
+      "size": 12749
     },
     "app/ui.py": {
       "sha256": "78657ae1a2ccc7c0d6d39308a3ffd563963b243b100fa9b3a003f98361afdc5f",
@@ -31,17 +35,17 @@
       "size": 1257
     },
     "app/watch.py": {
-      "sha256": "14168e78d3912909368c5ad150bc678442260b8012de0c30c7cd90257ce9ecad",
-      "size": 4174
+      "sha256": "b0fdcace7844158680e026500c0b1f8ad320073e9e47de77b7b042bb42dfd2c2",
+      "size": 5589
     },
     "ota.py": {
-      "sha256": "c0416726c985eca6149bc5345994fdc08c76dcbc82f570653726d632a6690ec9",
-      "size": 12654
+      "sha256": "eeff520bca1da20f9c025b0a5037fdd35667047f68af95b7291f5238c2342583",
+      "size": 13118
     },
     "wifi_setup.py": {
       "sha256": "653bdc89f5622b18fc75be16c3bbd3f8dbf3829daee20eecf1b2861c37ce0054",
       "size": 10799
     }
   },
-  "version": "2026.12.14.0502"
+  "version": "2026.12.14.1637"
 }

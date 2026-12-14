@@ -29,6 +29,24 @@ def _cfg(market, config):
     return config.INDIA if market == "india" else config.US
 
 
+def _log(kind, **fields):
+    try:
+        from app import alog
+        alog.event(kind, **fields)
+    except Exception:
+        pass
+
+
+def _host(url):
+    """Host only. The URL carries a function key, which has no business in a
+    log file that gets pasted into a chat."""
+    try:
+        u = str(url).split("://", 1)[-1]
+        return u.split("/", 1)[0]
+    except Exception:
+        return "?"
+
+
 def start(config):
     """Idempotent: screens may call it on every entry."""
     global _started
@@ -101,12 +119,29 @@ def tick(config, focus=None, force=None):
 
     if d:
         s["data"] = d
+        if s["fails"]:
+            # the recovery is as interesting as the failure: it says how long
+            # the endpoint was really gone
+            _log("fetch_ok", market=due, after_fails=s["fails"],
+                 down_s=(time.ticks_diff(time.ticks_ms(), s.get("first_fail_ms"))
+                         // 1000) if s.get("first_fail_ms") else None,
+                 last_err=s.get("err"), rssi=net.rssi())
+            s["first_fail_ms"] = None
         s["fails"] = 0
         s["err"] = ""
         s["stamp"] = str(d.get("current_time_str", ""))[11:19]
     else:
         s["fails"] += 1
         s["err"] = err or "?"
+        if s["fails"] == 1:
+            s["first_fail_ms"] = time.ticks_ms()
+        # log the first failure, then sparsely: an hour-long outage should
+        # not fill the log with one line every five seconds
+        if s["fails"] in (1, 3, 10) or s["fails"] % 60 == 0:
+            _log("fetch_fail", market=due, fails=s["fails"], err=s["err"],
+                 host=_host(cfg.get("url")), rssi=net.rssi(),
+                 down_s=(time.ticks_diff(time.ticks_ms(), s["first_fail_ms"])
+                         // 1000) if s.get("first_fail_ms") else 0)
 
     try:
         _dogs[due].update(d, bool(d), time.ticks_ms())

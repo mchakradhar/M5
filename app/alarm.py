@@ -39,6 +39,11 @@ DEFAULTS_IND = {
     "tone": "ind",
     "quiet": [],
     "tz_offset": 19800,
+    # raise NOLINK while this market is closed? The link being
+    # down at 03:00 is worth a log line, not a siren -- there is
+    # nothing to do about it until the open, and an alarm that
+    # cries wolf out of hours stops being believed.
+    "nolink_when_closed": False,
 }
 
 DEFAULTS_US = {
@@ -70,6 +75,11 @@ DEFAULTS_US = {
     "tz_offset": None,           # None = work it out from DST
     "holidays": [],              # only used when the feed sends no holiday
     "feed_bad": ("IEX_FALLBACK", "ERROR"),
+    # raise NOLINK while this market is closed? The link being
+    # down at 03:00 is worth a log line, not a siren -- there is
+    # nothing to do about it until the open, and an alarm that
+    # cries wolf out of hours stops being believed.
+    "nolink_when_closed": False,
 }
 
 LEVELS = {
@@ -88,6 +98,15 @@ def cfg_for(market, config):
     user = getattr(config, name, None)
     if isinstance(user, dict):
         base.update(user)
+    # the device clock is the only clock available when the dashboard is
+    # unreachable, which is exactly when NOLINK has to decide whether this
+    # market is in session
+    try:
+        from app import net
+        base["tz_offset"] = (config.INDIA_TZ_OFFSET if market == "india"
+                             else net.ny_offset(config))
+    except Exception:
+        base.setdefault("tz_offset", None)
     return base
 
 
@@ -269,6 +288,70 @@ NEEDS_POLLS = {"STOPPED": "stale_polls", "SIGNALS": "stale_polls",
 
 
 # -----------------------------------------------------------------------------
+# logging. alog is imported lazily and every call is swallowed: a log that can
+# break the alarm is worse than no log.
+# -----------------------------------------------------------------------------
+def _log(kind, **fields):
+    try:
+        from app import alog
+        alog.event(kind, **fields)
+    except Exception:
+        pass
+
+
+def snapshot(data, cfg, extra=None):
+    """Enough of the poll to answer "why did that fire" a day later.
+
+    Deliberately more than is needed. A field that turns out to be useless
+    costs a few bytes of flash; a missing one costs another night of waiting
+    for the fault to happen again."""
+    snap = {}
+    try:
+        d = data or {}
+        snap["clock"] = d.get("current_time_str")
+        snap["sig_age"] = d.get("sig_age")
+        snap["sig_ok"] = d.get("sig_ok")
+        snap["algo_age"] = d.get("algo_age")
+        snap["algo_ok"] = d.get("algo_ok")
+        snap["closed"] = bool(market_closed(d, cfg))
+        hol = d.get("holiday")
+        if isinstance(hol, dict):
+            snap["holiday"] = {k: hol.get(k)
+                               for k in ("closed", "name", "session_close")
+                               if k in hol}
+        sysd = d.get("system")
+        if isinstance(sysd, dict):
+            snap["system"] = {k: sysd.get(k) for k in sorted(sysd)}
+        pub = d.get("publisher")
+        if isinstance(pub, dict):
+            snap["publisher"] = {k: pub.get(k) for k in ("alert", "mode", "age")
+                                 if k in pub}
+        accts = []
+        for a in _accounts(d):
+            if not isinstance(a, dict):
+                continue
+            row = {}
+            for k in ("name", "ok", "state", "halted", "stale", "start_ok",
+                      "token_ok", "trade_age", "virtual", "error", "holiday"):
+                if k in a:
+                    row[k] = a.get(k)
+            fl = a.get("flags")
+            if isinstance(fl, dict):
+                for k in ("signal", "signal_age_min", "position_age_min",
+                          "pending", "phantom"):
+                    if k in fl:
+                        row[k] = fl.get(k)
+            accts.append(row)
+        if accts:
+            snap["accounts"] = accts
+    except Exception as e:
+        snap["snapshot_error"] = str(e)
+    if extra:
+        snap.update(extra)
+    return snap
+
+
+# -----------------------------------------------------------------------------
 # stateful engine, one per market
 # -----------------------------------------------------------------------------
 class Watchdog:
@@ -283,6 +366,10 @@ class Watchdog:
         self.link_bad = False
         self.had_any = False
         self.capable = False     # has this endpoint ever sent a holiday object
+        self.last_closed = False  # what the last readable poll said
+        self.fired_at = {}        # "CODE|name" -> ticks when it first fired
+        self._nolink_logged = False
+        self.clock_hms = None     # tests inject a clock here
 
     # ---- called on every poll result
     def update(self, data, ok, now_ms):
@@ -299,6 +386,7 @@ class Watchdog:
         if ok:
             self.last_good_ms = now_ms
             self.link_bad = False
+            self.last_closed = bool(market_closed(data, cfg))
         elif self.last_good_ms is not None:
             gap = time.ticks_diff(now_ms, self.last_good_ms) // 1000
             self.link_bad = gap >= cfg.get("nolink_seconds", 180)
@@ -306,8 +394,17 @@ class Watchdog:
         hits = evaluate(data, cfg) if ok else {}
 
         # NOLINK runs off the device clock, not the server's
-        if self.link_bad and not self._closed_recently:
-            hits.setdefault("NOLINK", ["link"])
+        if self.link_bad:
+            if cfg.get("nolink_when_closed", False) or not self._closed_recently:
+                hits.setdefault("NOLINK", ["link"])
+            elif not self._nolink_logged:
+                self._nolink_logged = True
+                _log("nolink_quiet", market=self.market,
+                     gap_s=self._link_gap(now_ms),
+                     note="link down but this market is closed -- logged, "
+                          "not sounded (nolink_when_closed)")
+        else:
+            self._nolink_logged = False
 
         fresh = {}
         seen = set()
@@ -344,13 +441,72 @@ class Watchdog:
         if new:
             self.silenced_ms = None
 
+        # --- the log: one line per code that starts, one per code that ends
+        was = self.firing
+        for code, names in fresh.items():
+            started = [n for n in names
+                       if ("%s|%s" % (code, n)) not in self.fired_at]
+            if not started:
+                continue
+            for n in started:
+                self.fired_at["%s|%s" % (code, n)] = now_ms
+            _log("alarm", market=self.market, code=code, names=started,
+                 level=LEVELS.get(code, "WARN"),
+                 link_bad=self.link_bad, link_gap_s=self._link_gap(now_ms),
+                 also=sorted(k for k in fresh if k != code),
+                 **snapshot(data if ok else None, cfg,
+                            {"poll_ok": bool(ok)}))
+
+        for code, names in was.items():
+            gone = [n for n in names if n not in fresh.get(code, ())]
+            for n in gone:
+                k = "%s|%s" % (code, n)
+                t0 = self.fired_at.pop(k, None)
+                _log("clear", market=self.market, code=code, name=n,
+                     held_s=(time.ticks_diff(now_ms, t0) // 1000
+                             if t0 is not None else None),
+                     still_firing=sorted(fresh))
+
         if fresh:
             self.had_any = True
         self.firing = fresh
 
+    def _link_gap(self, now_ms):
+        if self.last_good_ms is None:
+            return None
+        return time.ticks_diff(now_ms, self.last_good_ms) // 1000
+
+    def _device_hms(self):
+        """This market's local time from the DEVICE clock.
+
+        When the dashboard is unreachable there is no server clock to read,
+        and that is precisely the moment NOLINK has to decide."""
+        if self.clock_hms is not None:
+            return self.clock_hms()
+        try:
+            from app import net
+            off = self.cfg.get("tz_offset")
+            if off is None:
+                return None
+            return net.hhmmss(net.local_tuple(off))
+        except Exception:
+            return None
+
     @property
     def _closed_recently(self):
-        return False
+        """True when nothing else could be firing anyway: a holiday, or
+        outside this market's own alarm window.
+
+        This was hardcoded to False, so a three-minute link outage alarmed
+        at any hour of the night -- which is what woke the small device at
+        07:39 with both markets shut. If the hour cannot be established the
+        answer is False, so an unknown clock alarms rather than goes quiet."""
+        if self.last_closed:
+            return True
+        hms = self._device_hms()
+        if not hms:
+            return False
+        return not _within(hms, self.cfg.get("start"), self.cfg.get("end"))
 
     # ---- what the device should do about it
     def sounding(self, now_ms):
@@ -365,6 +521,9 @@ class Watchdog:
 
     def silence(self, now_ms):
         self.silenced_ms = now_ms
+        if self.firing:
+            _log("silenced", market=self.market,
+                 codes={c: n for c, n in self.firing.items()})
 
     def banner(self):
         if not self.firing:

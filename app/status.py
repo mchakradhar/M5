@@ -336,6 +336,11 @@ def run(settle_ms=20000, on_settled=None):
     global _dev
     ui.boot(getattr(config, "THEME", "dark"))
     ui.probe()
+    try:
+        from app import alog
+        alog.boot(config, ui, net)
+    except Exception as e:
+        print("[alog] boot log failed:", e)
     fit_geometry()
     print("[status] %dx%d  rotation=%s  big=%d row=%d"
           % (ui.W, ui.H, getattr(config, "ROTATION", "?"), H_BIG, H_ROW))

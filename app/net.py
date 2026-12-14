@@ -196,3 +196,14 @@ def minutes_until_open(t, open_hm):
     if d < 0:
         d += 24 * 60
     return d
+
+
+def rssi():
+    """Signal strength, or None. Logged beside every fetch failure: a drop
+    that lines up with a weak signal is a different problem from one that
+    does not."""
+    try:
+        import network
+        return network.WLAN(network.STA_IF).status("rssi")
+    except Exception:
+        return None
