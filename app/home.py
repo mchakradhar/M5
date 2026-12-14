@@ -40,64 +40,143 @@ def _auto_choice():
         return config.HOME.get("default", "india"), "markets closed"
 
 
-PAD, GAP = 28, 24
-PY, PH = 130, 380
+def _geom():
+    """One source of truth for the chooser's boxes.
+
+    Every number here used to be a module constant sized for 1280x720 --
+    panels at y=130, 380 tall -- and choose() carried its own copy of them
+    for hit-testing. On a 320x240 screen the panels ran 270 px off the
+    bottom, which is why the start page was unreadable, and two copies of
+    the geometry is a bug waiting to happen whichever screen it is on."""
+    W, H = ui.W, ui.H
+    sm = W < 640
+    g = {}
+    g["sm"] = sm
+    g["spine"] = 3 if sm else 6
+    g["pad"] = 8 if sm else 28
+    g["gap"] = 8 if sm else 24
+    g["f_title"] = 18 if sm else 40
+    g["f_clock"] = 12 if sm else 24
+    g["f_big"] = 40 if sm else 72
+    g["f_sub"] = 9 if sm else 24
+    g["f_reason"] = 12 if sm else 24
+    g["f_count"] = 24 if sm else 40
+    g["f_hint"] = 9 if sm else 18
+
+    g["title_y"] = g["spine"] + (4 if sm else 22)
+    ui.font(g["f_title"])
+    head_h = ui.fh()
+
+    foot_h = 14 if sm else 30
+    g["hint_y"] = H - foot_h + (1 if sm else 4)
+    g["foot_top"] = H - foot_h
+
+    ui.font(g["f_count"])
+    count_h = ui.fh() + 4
+    ui.font(g["f_reason"])
+    reason_h = ui.fh() + 4
+
+    g["py"] = g["title_y"] + head_h + (6 if sm else 32)
+    bottom = g["foot_top"] - (4 if sm else 12)
+    g["count_y"] = bottom - count_h
+    g["reason_y"] = g["count_y"] - reason_h - (2 if sm else 8)
+    g["ph"] = max(40, g["reason_y"] - g["py"] - (4 if sm else 16))
+    g["pw"] = (W - 2 * g["pad"] - g["gap"]) // 2
+    g["count_h"] = count_h
+
+    # the two corner touch targets, sized to the screen rather than a
+    # fixed 200x70 that covered most of a small display
+    g["corner_w"] = min(W // 3, 200)
+    g["corner_h"] = min(max(H // 6, 26), 70)
+    return g
 
 
-def _panel_w():
-    return (ui.W - 2 * PAD - GAP) // 2
-
-
-def _draw_static(choice, reason, clock_txt):
+def _draw_static(choice, reason, clock_txt, g=None):
     """Everything that does not change while the countdown runs."""
     C = ui.C
+    g = g or _geom()
+    sm = g["sm"]
     ui.start()
     ui.fill_screen(C["bg"])
-    ui.rect(0, 0, ui.W, 6, C["spine"])
+    ui.rect(0, 0, ui.W, g["spine"], C["spine"])
 
-    ui.font(40)
-    ui.text("Ladder Room", 28, 28, C["text"], C["bg"])
-    ui.font(24)
-    ui.text_right(clock_txt, ui.W - 28, 38, C["muted"], C["bg"])
+    ui.font(g["f_clock"])
+    clock_w = ui.tw(clock_txt) + 10
+    ui.font(g["f_title"])
+    ui.text(ui.clip("Ladder Room", ui.W - 2 * g["pad"] - clock_w),
+            g["pad"], g["title_y"], C["text"], C["bg"])
+    ui.font(g["f_clock"])
+    ui.text_right(clock_txt, ui.W - g["pad"],
+                  g["title_y"] + (3 if sm else 10), C["muted"], C["bg"])
 
-    pw = _panel_w()
+    pw, py, ph = g["pw"], g["py"], g["ph"]
     panels = (
-        ("india", "INDIA", "NIFTY 50  |  Ladder Room", PAD),
-        ("us", "US", "QQQ  |  TSLA", PAD + pw + GAP),
+        ("india", "INDIA", "NIFTY 50" if sm else "NIFTY 50  |  Ladder Room",
+         g["pad"]),
+        ("us", "US", "QQQ | TSLA" if sm else "QQQ  |  TSLA",
+         g["pad"] + pw + g["gap"]),
     )
 
     for key, title, sub, x in panels:
         active = (key == choice)
-        ui.rrect_fill(x, PY, pw, PH, 14, C["panel"])
-        ui.rrect_line(x, PY, pw, PH, 14, C["growth"] if active else C["line"])
+        ui.rrect_fill(x, py, pw, ph, 8 if sm else 14, C["panel"])
+        ui.rrect_line(x, py, pw, ph, 8 if sm else 14,
+                      C["growth"] if active else C["line"])
         if active:
-            ui.rrect_line(x + 1, PY + 1, pw - 2, PH - 2, 14, C["growth"])
+            ui.rrect_line(x + 1, py + 1, pw - 2, ph - 2, 8 if sm else 14,
+                          C["growth"])
 
-        ui.font(72)
-        ui.text_center(title, x + pw // 2, PY + 90, C["text"], C["panel"])
-        ui.font(24)
-        ui.text_center(sub, x + pw // 2, PY + 200, C["muted"], C["panel"])
+        # stack big / sub / AUTO inside the panel from real font heights
+        ui.font(g["f_big"])
+        big_h = ui.fh()
+        ui.font(g["f_sub"])
+        sub_h = ui.fh()
+        ui.font(g["f_hint"])
+        auto_h = ui.fh() if active else 0
+        block = big_h + sub_h + auto_h + (6 if sm else 24) * (2 if active else 1)
+        ty = py + max(4, (ph - block) // 2)
 
+        ui.font(g["f_big"])
+        ui.text_center(title, x + pw // 2, ty, C["text"], C["panel"])
+        ty += big_h + (6 if sm else 24)
+        ui.font(g["f_sub"])
+        ui.text_center(ui.clip(sub, pw - 8), x + pw // 2, ty,
+                       C["muted"], C["panel"])
         if active:
-            ui.font(18)
-            ui.text_center("AUTO", x + pw // 2, PY + 260, C["growth"], C["panel"])
+            ty += sub_h + (6 if sm else 24)
+            ui.font(g["f_hint"])
+            ui.text_center("AUTO", x + pw // 2, ty, C["growth"], C["panel"])
 
-    ui.font(24)
-    ui.text_center(reason, ui.W // 2, PY + PH + 30, C["muted"], C["bg"])
-    ui.font(18)
-    ui.text_center("tap a panel to choose   |   bottom-left for Wi-Fi   |   bottom-right to reboot",
-                   ui.W // 2, ui.H - 26, C["faint"], C["bg"])
+    ui.font(g["f_reason"])
+    ui.text_center(ui.clip(reason, ui.W - 8), ui.W // 2, g["reason_y"],
+                   C["muted"], C["bg"])
+
+    # on a small screen the corners are labelled instead of explained: the
+    # label is the target, which is clearer than a sentence that does not fit
+    ui.font(g["f_hint"])
+    if sm:
+        ui.text("Wi-Fi", g["pad"], g["hint_y"], C["faint"], C["bg"])
+        ui.text_center("tap to choose", ui.W // 2, g["hint_y"],
+                       C["faint"], C["bg"])
+        ui.text_right("reboot", ui.W - g["pad"], g["hint_y"],
+                      C["faint"], C["bg"])
+    else:
+        ui.text_center("tap a panel to choose   |   bottom-left for Wi-Fi"
+                       "   |   bottom-right to reboot",
+                       ui.W // 2, g["hint_y"], C["faint"], C["bg"])
     ui.end()
 
 
-def _draw_countdown(remaining):
+def _draw_countdown(remaining, g=None):
     """Just the one line that ticks. Repainting the whole screen once a second
     to move this number is what made the display flicker."""
     C = ui.C
-    y = PY + PH + 70
-    ui.rect(0, y - 4, ui.W, 52, C["bg"])
-    ui.font(40)
-    ui.text_center("starting in %ds" % remaining, ui.W // 2, y, C["text"], C["bg"])
+    g = g or _geom()
+    y = g["count_y"]
+    ui.rect(0, y - 2, ui.W, g["count_h"] + 2, C["bg"])
+    ui.font(g["f_count"])
+    ui.text_center("starting in %ds" % remaining, ui.W // 2, y,
+                   C["text"], C["bg"])
 
 
 def choose():
@@ -107,9 +186,8 @@ def choose():
     total = config.HOME.get("auto_select_s", 30)
     started = time.ticks_ms()
 
-    pad, gap = 28, 24
-    pw = (ui.W - 2 * pad - gap) // 2
-    py, ph = 130, 380
+    g = _geom()
+    pad, gap, pw, py, ph = g["pad"], g["gap"], g["pw"], g["py"], g["ph"]
 
     last_drawn = -1
     last_static = None
@@ -135,10 +213,10 @@ def choose():
             # part is repainted once a minute rather than once a second
             static = (choice, reason, clock[:5], watch.banner_text())
             if static != last_static:
-                _draw_static(choice, reason, clock)
+                _draw_static(choice, reason, clock, g)
                 watch.banner()
                 last_static = static
-            _draw_countdown(remaining)
+            _draw_countdown(remaining, g)
             last_drawn = remaining
 
         if remaining == 0:
@@ -155,7 +233,8 @@ def choose():
                 return "india"
             if ui.hit(tap, pad + pw + gap, py, pw, ph):
                 return "us"
-            if ui.hit(tap, 0, ui.H - 70, 200, 70):
+            if ui.hit(tap, 0, ui.H - g["corner_h"],
+                       g["corner_w"], g["corner_h"]):
                 try:
                     import wifi_setup
                     wifi_setup.interactive()
@@ -164,7 +243,8 @@ def choose():
                     time.sleep(2)
                 last_drawn = -1
                 started = time.ticks_ms()
-            if ui.hit(tap, ui.W - 200, ui.H - 70, 200, 70):
+            if ui.hit(tap, ui.W - g["corner_w"], ui.H - g["corner_h"],
+                       g["corner_w"], g["corner_h"]):
                 machine.reset()
 
         time.sleep_ms(50)

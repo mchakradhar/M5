@@ -609,7 +609,16 @@ TOT_H = 54
 
 
 def tot_h():
-    return 30 if small() else TOT_H
+    if not small():
+        return TOT_H
+    # measured, not guessed: 3 px of padding, the label, a 1 px gap, the
+    # value, 3 px of padding. A flat 30 left the value sitting on the box
+    # border, which is the line that looked like an underline.
+    ui.font(9)
+    lh = ui.fh()
+    ui.font(12)
+    vh = ui.fh()
+    return 3 + lh + 1 + vh + 3
 
 
 def draw_totals(t, y):
@@ -619,8 +628,17 @@ def draw_totals(t, y):
     pad = 12
     w = ui.W - 2 * pad
 
-    ui.rrect_fill(pad, y, w, tot_h(), 8, C["panel2"])
-    ui.rrect_line(pad, y, w, tot_h(), 8, C["line"])
+    h = tot_h()
+    if small():
+        # no rounded box at this size -- the border ate the two pixels the
+        # text needed. A rule above the strip separates it just as well.
+        pad = 4
+        w = ui.W - 2 * pad
+        ui.rect(pad, y, w, h, C["panel2"])
+        ui.hline(pad, y, w, C["line"])
+    else:
+        ui.rrect_fill(pad, y, w, h, 8, C["panel2"])
+        ui.rrect_line(pad, y, w, h, 8, C["line"])
 
     cells = [("MARGIN", CUR + str(t.get("margin", "-")), C["text"])]
     if t.get("invested") is not None:
@@ -653,13 +671,14 @@ def draw_totals(t, y):
     for i, (label, value, col) in enumerate(cells):
         cx = pad + (6 if sm else 10) + i * cw
         if i:
-            ui.vline(cx - (4 if sm else 8), y + (5 if sm else 10),
-                     tot_h() - (10 if sm else 20), C["line"])
+            ui.vline(cx - (4 if sm else 8), y + (3 if sm else 10),
+                     h - (6 if sm else 20), C["line"])
         ui.font(fs(12, 9))
         ui.text(label, cx, y + (3 if sm else 8), C["faint"], C["panel2"])
+        lh = ui.fh()
         ui.font(fs(24, 12))
         ui.text(ui.clip(value, cw - (8 if sm else 14)), cx,
-                y + (14 if sm else 22), col, C["panel2"])
+                y + (3 + lh + 1 if sm else 22), col, C["panel2"])
 
     # accounts needing a reseed are the one thing worth shouting about
     show = (getattr(config, "TOTALS", {}) or {}).get("show_reseed", None)
@@ -683,7 +702,7 @@ def draw_footer(stamp, fails, err):
     C = ui.C
     sm = small()
     pad = 6 if sm else 12
-    y = ui.H - (13 if sm else 20)
+    y = ui.H - (15 if sm else 20)
     # clear to the real bottom edge -- a hardcoded 20 ran 7 px off a 240 px
     # screen, so the band was being painted past the end of the framebuffer
     ui.rect(0, y, ui.W, ui.H - y, C["bg"])
@@ -701,7 +720,8 @@ def draw_footer(stamp, fails, err):
                 C["deesc"], C["bg"])
     else:
         if sm:
-            ui.text("%s  |  %s" % (stamp, ver), pad, y + 2, C["faint"], C["bg"])
+            ui.text("%s  |  %s" % (stamp, ver), pad, y + 1,
+                    C["faint"], C["bg"])
         else:
             ui.text("updated %s   |   build %s   |   tap header for home"
                     % (stamp, ver), pad, y + 3, C["faint"], C["bg"])
@@ -732,7 +752,7 @@ def render(d, stamp, fails, err):
         ui.rect(0, hb_end, ui.W, max(0, sy - hb_end), ui.C["bg"])
         sh = draw_signals(d, sy)
 
-        footer_top = ui.H - (14 if small() else 22)
+        footer_top = ui.H - (16 if small() else 22)
         pad_v = 4 if small() else 10
         totals = compute_totals(d)
         if totals:

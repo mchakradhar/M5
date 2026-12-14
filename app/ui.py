@@ -362,10 +362,29 @@ def hit(tap, x, y, w, h):
 
 
 def splash(msg, col=None, sub=None):
+    """Boot / error splash, sized to the screen.
+
+    The headline was font 40 at a fixed x=24, so "US Ladder Room" ran off
+    the right of a 320 px panel and read "US Ladder Roo"."""
+    sm = W < 640
+    pad = 10 if sm else 24
+    avail = W - 2 * pad
     fill_screen(C.get("bg", 0x000000))
-    rect(0, 0, W, 6, C.get("spine", 0xE88A2D))
-    font(40)
-    text(msg, 24, 70, col or C.get("text", 0xFFFFFF), C.get("bg", 0))
+    rect(0, 0, W, 3 if sm else 6, C.get("spine", 0xE88A2D))
+
+    # step down through the sizes until the headline actually fits
+    chosen = 40
+    for size in ((24, 18, 12, 9) if sm else (40, 24, 18)):
+        font(size)
+        chosen = size
+        if tw(msg) <= avail:
+            break
+    font(chosen)
+    head_h = fh()
+    y = (H // 3) if sm else 70
+    text(clip(msg, avail), pad, y, col or C.get("text", 0xFFFFFF),
+         C.get("bg", 0))
     if sub:
-        font(24)
-        text(sub, 24, 140, C.get("muted", 0x888888), C.get("bg", 0))
+        font(12 if sm else 24)
+        text(clip(sub, avail), pad, y + head_h + (6 if sm else 36),
+             C.get("muted", 0x888888), C.get("bg", 0))

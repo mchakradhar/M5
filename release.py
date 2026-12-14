@@ -127,8 +127,21 @@ def layout_check(files):
               "system": {"vm_start_ok": True, "vm_login_ok": True,
                          "basic_vm_ok": True, "basic_vm_login_ok": True}}
 
+    # the same fake metrics test_render.py uses, so the two guards cannot
+    # disagree about how tall a font is
+    try:
+        sys.path.insert(0, ROOT)
+        from test_render import FakeUI as _Fake
+    except Exception:
+        _Fake = None
+
     for W, H, name in ((1280, 720, "Tab5"), (320, 240, "CoreS3")):
-        ns = {"ui": _types.SimpleNamespace(W=W, H=H)}
+        if _Fake is None:
+            fake = _types.SimpleNamespace(W=W, H=H)
+        else:
+            fake = _Fake()
+            fake.W, fake.H = W, H
+        ns = {"ui": fake}
         try:
             exec(compile(chunk, "layout", "exec"), ns)
         except Exception as e:
@@ -209,6 +222,26 @@ def import_check(files):
     return sorted(set(bad))
 
 
+def render_check(files):
+    """Run test_render.py: every screen drawn against a fake canvas.
+
+    layout_check does the arithmetic; this one actually calls the drawing
+    code and fails if any primitive lands outside the box it was given.
+    Three separate overlaps shipped before this existed."""
+    import subprocess
+    path = os.path.join(ROOT, "test_render.py")
+    if not os.path.exists(path):
+        return []
+    if not any(f.startswith("app/") for f in files):
+        return []
+    r = subprocess.run([sys.executable, "-I", path], cwd=ROOT,
+                       capture_output=True, text=True)
+    if r.returncode == 0:
+        return []
+    tail = (r.stdout + r.stderr).strip().splitlines()
+    return ["test_render.py failed: " + (tail[-1] if tail else "no output")]
+
+
 def compile_check(files):
     """Refuse to ship a file that won't even parse. Cheap insurance against
     pushing a syntax error to a device sitting on a desk somewhere."""
@@ -250,7 +283,8 @@ def main():
             print("REFUSING: %s is missing %s" % (device, ", ".join(missing)))
             return 1
 
-        bad = compile_check(files) + import_check(files) + layout_check(files)
+        bad = (compile_check(files) + import_check(files)
+               + layout_check(files) + render_check(files))
         if bad:
             print("\nREFUSING TO RELEASE -- the release is not safe to ship:")
             for b in bad:
