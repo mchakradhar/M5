@@ -177,6 +177,14 @@ US_CLOSE = (16, 0)
 NTP_HOST = "pool.ntp.org"
 NTP_SYNC_INTERVAL_SEC = 21600
 
+# --- Totals strip ----------------------------------------------------------
+# show_reseed: the red "RESEED: <accounts>" line under the book totals. Worth
+# having on the Tab5, where it is the one field that asks you to do something.
+# Left out on a small screen by default, where it crowds everything else.
+TOTALS = {
+    "show_reseed": None,          # None = on for the Tab5, off for the CoreS3
+}
+
 # --- Alerts ----------------------------------------------------------------
 ALERTS = {
     "beep_on_signal_change": False,

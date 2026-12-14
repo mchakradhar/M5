@@ -29,10 +29,33 @@ SIGNAL_COL = "NIFTY 50"
 
 # Signal-table geometry. Rows must clear the tallest font used in them
 # (DejaVu24 is 29px), or values ride up into the row above.
+def small():
+    """True on anything far narrower than the Tab5. The dashboard is built
+    for 1280x720; on a 320x240 panel every fixed size has to come down or the
+    rows overlap into unreadable mush."""
+    return ui.W < 640
+
+
+def fs(big, sml):
+    """Pick a font size for the screen in front."""
+    return sml if small() else big
+
+
 HB_Y, HB_H = 58, 44
-SIG_Y = HB_Y + HB_H + 8
 SIG_HEAD = 28
 SIG_ROW = 36
+
+
+def sig_y():
+    return 50 if small() else (HB_Y + HB_H + 8)
+
+
+def sig_head():
+    return 16 if small() else SIG_HEAD
+
+
+def sig_row():
+    return 20 if small() else SIG_ROW
 
 
 from app.book import fmt_num, unfmt, compute_totals   # noqa: F401
@@ -51,9 +74,23 @@ def state_colour(name):
 # -----------------------------------------------------------------------------
 def draw_header(d):
     C = ui.C
-    pad, y, h = 12, 6, 52
-    ui.rect(0, 0, ui.W, 6, C["spine"])
+    sm = small()
+    pad = 6 if sm else 12
+    y = 4 if sm else 6
+    h = 24 if sm else 52
+    ui.rect(0, 0, ui.W, 4 if sm else 6, C["spine"])
     ui.rect(0, y, ui.W, h, C["bg"])
+
+    clock = str((d or {}).get("current_time_str", "--"))
+
+    if sm:
+        # no room for a LIVE badge, a title and a full timestamp: the time of
+        # day is the only part of the clock worth the pixels
+        ui.font(12)
+        ui.text(ui.clip(TITLE, ui.W - 90), pad, y + 4, C["text"], C["bg"])
+        ui.text_right("%s %s" % (clock[11:19] or "--", TZ), ui.W - pad, y + 4,
+                      C["muted"], C["bg"])
+        return
 
     ui.font(18)
     bw = ui.tw("LIVE") + 34
@@ -63,14 +100,15 @@ def draw_header(d):
 
     ui.font(24)
     ui.text(TITLE, pad + bw + 16, y + 12, C["text"], C["bg"])
-
-    clock = (d or {}).get("current_time_str", "--")
     ui.text_right("%s %s" % (clock, TZ), ui.W - pad, y + 12, C["muted"], C["bg"])
 
 
 def draw_heartbeats(d):
     C = ui.C
-    pad, y, h = 12, HB_Y, HB_H
+    sm0 = small()
+    pad = 6 if sm0 else 12
+    y = (28 if sm0 else HB_Y)
+    h = (20 if sm0 else HB_H)
     ui.rect(0, y, ui.W, h, C["bg"])
     if not d:
         return
@@ -94,28 +132,34 @@ def draw_heartbeats(d):
             label = k[:-3] if k.endswith("_ok") else k
             label = label.replace("_", " ")
         items.append((label, s.get(k), ""))
-    ui.font(18)
+    sm = small()
+    ui.font(fs(18, 12))
     x = pad
     ty = y + (h - ui.fh()) // 2
     for label, ok, extra in items:
-        ui.dot(x + 6, y + h // 2, 5, C["ok"] if ok else C["alert"])
-        x += 18
+        r = 4 if sm else 5
+        step = 12 if sm else 18
+        if x + step + ui.tw(label) > ui.W - pad:
+            break                      # out of room; the rest would overlap
+        ui.dot(x + (4 if sm else 6), y + h // 2, r,
+               C["ok"] if ok else C["alert"])
+        x += step
         ui.text(label, x, ty, C["muted"], C["bg"])
-        x += ui.tw(label) + 6
-        if extra:
+        x += ui.tw(label) + (4 if sm else 6)
+        if extra and not sm:
             ui.text(extra, x, ty, C["text"], C["bg"])
             x += ui.tw(extra) + 6
-        x += 20
+        x += 8 if sm else 20
 
 
 def sig_block_h(d):
     rows = len((d or {}).get("signal_rows", []) or [])
-    return SIG_HEAD + max(rows, 1) * SIG_ROW + 8
+    return sig_head() + max(rows, 1) * sig_row() + 8
 
 
 def draw_signals(d, y):
     C = ui.C
-    pad = 12
+    pad = 6 if small() else 12
     w = ui.W - 2 * pad
     h = sig_block_h(d)
     rows = (d or {}).get("signal_rows", []) or []
@@ -124,33 +168,39 @@ def draw_signals(d, y):
     ui.rrect_line(pad, y, w, h, 6, C["line"])
 
     # columns as (x, width) so every cell is clipped to its own box
-    c_feed = (pad + 14, 150)
-    c_name = (pad + 176, int(w * 0.50) - 190)
-    c_val = (pad + int(w * 0.52), 140)
-    c_age_r = pad + w - 16
+    if small():
+        c_feed = (pad + 4, int(w * 0.34))
+        c_name = (pad + int(w * 0.36), int(w * 0.28))
+        c_val = (pad + int(w * 0.66), int(w * 0.20))
+        c_age_r = pad + w - 4
+    else:
+        c_feed = (pad + 14, 150)
+        c_name = (pad + 176, int(w * 0.50) - 190)
+        c_val = (pad + int(w * 0.52), 140)
+        c_age_r = pad + w - 16
 
     def cell(s_, box, ty, col, bg):
         ui.text(ui.clip(s_, box[1]), box[0], ty, col, bg)
 
-    ui.rect(pad + 1, y + 1, w - 2, SIG_HEAD, C["panel2"])
-    ui.font(12)
-    hy = y + 1 + (SIG_HEAD - ui.fh()) // 2
+    ui.rect(pad + 1, y + 1, w - 2, sig_head(), C["panel2"])
+    ui.font(fs(12, 9))
+    hy = y + 1 + (sig_head() - ui.fh()) // 2
     cell("FEED", c_feed, hy, C["faint"], C["panel2"])
     cell("STRATEGY", c_name, hy, C["faint"], C["panel2"])
     cell(SIGNAL_COL, c_val, hy, C["faint"], C["panel2"])
     ui.text_right("AGE", c_age_r, hy, C["faint"], C["panel2"])
 
-    ry = y + 1 + SIG_HEAD
+    ry = y + 1 + sig_head()
     for i, row in enumerate(rows):
-        if ry + SIG_ROW > y + h:
+        if ry + sig_row() > y + h:
             break
         if i:
             ui.hline(pad + 1, ry, w - 2, C["line"])
 
         # one centre line per row, whatever font each cell uses
-        mid = ry + SIG_ROW // 2
+        mid = ry + sig_row() // 2
 
-        ui.font(18)
+        ui.font(fs(18, 9))
         ty = mid - ui.fh() // 2
         cell(row.get("feed", ""), c_feed, ty, C["muted"], C["panel"])
         cell(row.get("name", ""), c_name, ty, C["text"], C["panel"])
@@ -161,14 +211,14 @@ def draw_signals(d, y):
                 else C["alert"] if val == "ERR" else C["muted"])
         vx = c_val[0]
         sym = row.get("symbol")
-        if sym:
+        if sym and not small():
             ui.font(18)
             ui.text(str(sym), vx, mid - ui.fh() // 2, C["muted"], C["panel"])
             vx += 86
-        ui.font(24)
+        ui.font(fs(24, 12))
         ui.text(val, vx, mid - ui.fh() // 2, vcol, C["panel"])
 
-        ry += SIG_ROW
+        ry += sig_row()
 
     if not rows:
         ui.font(18)
@@ -292,20 +342,21 @@ def draw_card(a, x, y, w, h):
     if halted:
         ui.rrect_line(x + 1, y + 1, w - 2, h - 2, 8, C["alert"])
 
-    hh = 30
+    hh = 18 if small() else 30
     ui.rect(x + 1, y + 1, w - 2, hh, C["panel2"])
     ui.hline(x + 1, y + hh, w - 2, C["line"])
 
-    ui.font(24)
+    ui.font(fs(24, 12))
     ty = y + (hh - ui.fh()) // 2
     name = ui.clip(a.get("name", "?"), w * 0.45)
     ui.text(name, x + 10, ty, C["text"], C["panel2"])
     nx = x + 10 + ui.tw(name) + 10
 
-    ui.font(12)
-    bro = a.get("broker", "")
-    ui.rrect_line(nx, y + 7, ui.tw(bro) + 14, 18, 3, C["line"])
-    ui.text(bro, nx + 7, y + 9, C["faint"], C["panel2"])
+    if not small():
+        ui.font(12)
+        bro = a.get("broker", "")
+        ui.rrect_line(nx, y + 7, ui.tw(bro) + 14, 18, 3, C["line"])
+        ui.text(bro, nx + 7, y + 9, C["faint"], C["panel2"])
 
     rx = x + w - 10
     ui.font(18)
@@ -326,7 +377,8 @@ def draw_card(a, x, y, w, h):
                 C["alert"], C["panel"])
         return
 
-    my, mh = y + hh + 4, 40
+    my = y + hh + (2 if small() else 4)
+    mh = 24 if small() else 40
 
     # P&L replaces NEXT SIZE here: open P&L when there is a position, the
     # account-level pl_raw otherwise (which is 0 when flat)
@@ -340,10 +392,10 @@ def draw_card(a, x, y, w, h):
         pl_val = 0          # flat account with no pl_raw (the US feed)
     pl_txt = CUR + fmt_num(pl_val) if pl_val is not None else "-"
 
-    ui.font(12)
+    ui.font(fs(12, 9))
     ui.text("MARGIN", x + 10, my, C["faint"], C["panel"])
     ui.text("P&L", x + w // 2 + 6, my, C["faint"], C["panel"])
-    ui.font(24)
+    ui.font(fs(24, 12))
     ui.text(CUR + str(a.get("margin", "0")), x + 10, my + 15, C["text"], C["panel"])
     ui.text(pl_txt, x + w // 2 + 6, my + 15, plc, C["panel"])
     ui.hline(x + 1, my + mh + 2, w - 2, C["line"])
@@ -426,6 +478,8 @@ def draw_cards(d, y, bottom):
 
     cols = 3 if ui.W >= 1100 else 2 if ui.W >= 700 else 1
     cols = min(cols, len(accounts))
+    if small():
+        pad, gap = 4, 4
     rows = (len(accounts) + cols - 1) // cols
     cw = (ui.W - 2 * pad - (cols - 1) * gap) // cols
     ch = (avail_h - (rows - 1) * gap) // rows
@@ -446,6 +500,10 @@ def draw_cards(d, y, bottom):
 TOT_H = 54
 
 
+def tot_h():
+    return 30 if small() else TOT_H
+
+
 def draw_totals(t, y):
     """Bottom strip: the whole book at a glance."""
     C = ui.C
@@ -453,8 +511,8 @@ def draw_totals(t, y):
     pad = 12
     w = ui.W - 2 * pad
 
-    ui.rrect_fill(pad, y, w, TOT_H, 8, C["panel2"])
-    ui.rrect_line(pad, y, w, TOT_H, 8, C["line"])
+    ui.rrect_fill(pad, y, w, tot_h(), 8, C["panel2"])
+    ui.rrect_line(pad, y, w, tot_h(), 8, C["line"])
 
     cells = [("MARGIN", CUR + str(t.get("margin", "-")), C["text"])]
     if t.get("invested") is not None:
@@ -474,25 +532,36 @@ def draw_totals(t, y):
         cells.append(("TRADING", CUR + str(t.get("trading_money", "-")), C["muted"]))
 
     n = t.get("n_accounts")
-    if n is not None:
+    if n is not None and not small():
         cells.append(("ACCOUNTS", str(n), C["muted"]))
 
-    cw = (w - 20) // max(len(cells), 1)
+    # a narrow screen cannot carry seven labelled numbers; keep the two that
+    # answer "how is the book doing" and drop the rest
+    if small():
+        cells = [c for c in cells if c[0] in ("EQUITY", "OPEN P&L")] or cells[:2]
+
+    sm = small()
+    cw = (w - (12 if sm else 20)) // max(len(cells), 1)
     for i, (label, value, col) in enumerate(cells):
-        cx = pad + 10 + i * cw
+        cx = pad + (6 if sm else 10) + i * cw
         if i:
-            ui.vline(cx - 8, y + 10, TOT_H - 20, C["line"])
-        ui.font(12)
-        ui.text(label, cx, y + 8, C["faint"], C["panel2"])
-        ui.font(24)
-        ui.text(ui.clip(value, cw - 14), cx, y + 22, col, C["panel2"])
+            ui.vline(cx - (4 if sm else 8), y + (5 if sm else 10),
+                     tot_h() - (10 if sm else 20), C["line"])
+        ui.font(fs(12, 9))
+        ui.text(label, cx, y + (3 if sm else 8), C["faint"], C["panel2"])
+        ui.font(fs(24, 12))
+        ui.text(ui.clip(value, cw - (8 if sm else 14)), cx,
+                y + (14 if sm else 22), col, C["panel2"])
 
     # accounts needing a reseed are the one thing worth shouting about
+    show = (getattr(config, "TOTALS", {}) or {}).get("show_reseed", None)
+    if show is None:
+        show = not small()
     reseed = t.get("reseed") or []
-    if reseed:
+    if reseed and show:
         ui.font(12)
         ui.text_right("RESEED: " + ", ".join(str(r) for r in reseed),
-                      ui.W - pad - 10, y + TOT_H - 16, C["alert"], C["panel2"])
+                      ui.W - pad - 10, y + tot_h() - 16, C["alert"], C["panel2"])
 
 
 _pub_alert = ""
@@ -504,9 +573,11 @@ def _touch_seconds():
 
 def draw_footer(stamp, fails, err):
     C = ui.C
-    pad, y = 12, ui.H - 20
+    sm = small()
+    pad = 6 if sm else 12
+    y = ui.H - (13 if sm else 20)
     ui.rect(0, y, ui.W, 20, C["bg"])
-    ui.font(12)
+    ui.font(fs(12, 9))
     try:
         import ota
         ver = ota.local_version()
@@ -540,16 +611,17 @@ def render(d, stamp, fails, err):
     try:
         draw_header(d)
         draw_heartbeats(d)
-        sy = SIG_Y
+        sy = sig_y()
         # clear the gap under the heartbeats; without this the boot splash
         # title survives behind the signal panel
-        ui.rect(0, HB_Y + HB_H, ui.W, sy - (HB_Y + HB_H), ui.C["bg"])
+        hb_end = (48 if small() else HB_Y + HB_H)
+        ui.rect(0, hb_end, ui.W, max(0, sy - hb_end), ui.C["bg"])
         sh = draw_signals(d, sy)
 
-        footer_top = ui.H - 22
+        footer_top = ui.H - (14 if small() else 22)
         totals = compute_totals(d)
         if totals:
-            tot_y = footer_top - TOT_H - 8
+            tot_y = footer_top - tot_h() - (4 if small() else 8)
             draw_cards(d, sy + sh + 10, tot_y - 10)
             draw_totals(totals, tot_y)
         else:
