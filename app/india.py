@@ -661,6 +661,17 @@ def draw_totals(t, y):
     if n is not None and not small():
         cells.append(("ACCOUNTS", str(n), C["muted"]))
 
+    # accounts needing a reseed are the one thing worth shouting about -- but
+    # as a cell of its own. Drawn as a right-aligned overlay it landed on top
+    # of TRADING and ACCOUNTS.
+    show = (getattr(config, "TOTALS", {}) or {}).get("show_reseed", None)
+    if show is None:
+        show = not small()
+    reseed = t.get("reseed") or []
+    if reseed and show:
+        short = [str(r).split(" (")[0] for r in reseed]
+        cells.append(("RESEED", ", ".join(short), C["alert"]))
+
     # a narrow screen cannot carry seven labelled numbers; keep the two that
     # answer "how is the book doing" and drop the rest
     if small():
@@ -676,19 +687,16 @@ def draw_totals(t, y):
         ui.font(fs(12, 9))
         ui.text(label, cx, y + (3 if sm else 8), C["faint"], C["panel2"])
         lh = ui.fh()
+        room = cw - (8 if sm else 14)
+        # step the value down a size rather than truncate it: RESEED carries
+        # account names, which are useless cut to "chakri (dh"
         ui.font(fs(24, 12))
-        ui.text(ui.clip(value, cw - (8 if sm else 14)), cx,
+        if ui.tw(value) > room:
+            ui.font(fs(18, 9))
+        ui.text(ui.clip(value, room), cx,
                 y + (3 + lh + 1 if sm else 22), col, C["panel2"])
 
-    # accounts needing a reseed are the one thing worth shouting about
-    show = (getattr(config, "TOTALS", {}) or {}).get("show_reseed", None)
-    if show is None:
-        show = not small()
-    reseed = t.get("reseed") or []
-    if reseed and show:
-        ui.font(12)
-        ui.text_right("RESEED: " + ", ".join(str(r) for r in reseed),
-                      ui.W - pad - 10, y + tot_h() - 16, C["alert"], C["panel2"])
+
 
 
 _pub_alert = ""

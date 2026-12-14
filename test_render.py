@@ -348,4 +348,36 @@ for W, H, label in ((320, 240, "CoreS3"), (1280, 720, "Tab5")):
     assert not tall, "%s: splash runs off the bottom: %s" % (label, tall[:2])
     print("  %-8s headline fits in %d px" % (label, W))
 
-print("\nchooser and splash verified at every size")
+# =========================================================================
+# the alarm banner must replace the header, not land on the content
+# =========================================================================
+print("\nalarm banner")
+ALARM = io.open(os.path.join(ROOT, 'app', 'alarm.py'), encoding='utf-8').read()
+
+for W, H, label, hb_top in ((320, 240, "CoreS3", 28), (1280, 720, "Tab5", 58)):
+    FakeUI.W, FakeUI.H = W, H
+    fu = FakeUI()
+    ans = {'ui': fu, 'time': __import__('time')}
+    body = ALARM.replace('from app import ui', 'pass')
+    exec(compile(re.sub(r'^(import \w+|from app import \w+)$', '', body,
+                        flags=re.M), 'alarm', 'exec'), ans)
+    # draw_banner imports ui lazily; hand it ours
+    ans['draw_banner'].__globals__['app'] = types.SimpleNamespace(ui=fu)
+    h = ans['banner_h']()
+    assert h <= hb_top, \
+        "%s: a %dpx banner covers content that starts at %d" % (label, h, hb_top)
+
+    painted.clear()
+    msg = "IND STOPPED: lakshmi"
+    hint = "TAP TO SILENCE"
+    pad = 6 if W < 640 else 14
+    fu.font(9 if W < 640 else 12)
+    hint_w = fu.tw(hint) + pad * 2
+    fu.font(12 if W < 640 else 24)
+    room = W - hint_w - pad * 2
+    assert fu.tw(msg) <= room, \
+        "%s: '%s' needs %d px, banner leaves %d" % (label, msg, fu.tw(msg), room)
+    print("  %-8s banner %d px, message fits in %d px beside the hint"
+          % (label, h, room))
+
+print("\nchooser, splash and banner verified at every size")

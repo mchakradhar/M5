@@ -454,6 +454,17 @@ def active_banner(dogs):
     return None, None
 
 
+def banner_h():
+    """As tall as the screen's own header, so the banner replaces the title
+    row rather than landing on top of the content below it. A flat 46 ate
+    the first row of heartbeat dots on a 320x240 screen."""
+    try:
+        from app import ui
+    except Exception:
+        return BANNER_H
+    return 28 if ui.W < 640 else BANNER_H
+
+
 def draw_banner(dogs):
     """Drawn last, over whatever screen is in front. Returns its height so a
     screen can leave room, or 0."""
@@ -465,14 +476,25 @@ def draw_banner(dogs):
     if not text:
         return 0
     C = ui.C
+    sm = ui.W < 640
+    h = banner_h()
     bg = C["alert"] if level == "ALARM" else C["deesc"]
-    ui.rect(0, 0, ui.W, BANNER_H, bg)
-    ui.font(24)
-    ui.text(ui.clip(text, ui.W - 260), 14, (BANNER_H - ui.fh()) // 2,
-            C["bg"], bg)
-    ui.font(12)
-    ui.text_right("TAP TO SILENCE", ui.W - 14, (BANNER_H - 14) // 2, C["bg"], bg)
-    return BANNER_H
+    ui.rect(0, 0, ui.W, h, bg)
+
+    pad = 6 if sm else 14
+    hint = "TAP TO SILENCE"
+    ui.font(9 if sm else 12)
+    hint_w = ui.tw(hint) + pad * 2
+    hint_h = ui.fh()
+    # reserve what the hint actually measures, not a fixed 260 px -- that
+    # left 60 px for the message on a small screen, so "IND STOPPED:
+    # lakshmi" came out as "IND.."
+    ui.text_right(hint, ui.W - pad, (h - hint_h) // 2, C["bg"], bg)
+
+    ui.font(12 if sm else 24)
+    ui.text(ui.clip(text, ui.W - hint_w - pad * 2), pad,
+            (h - ui.fh()) // 2, C["bg"], bg)
+    return h
 
 
 def handle_touch(dogs, tap, now_ms):
@@ -483,7 +505,7 @@ def handle_touch(dogs, tap, now_ms):
     text, _ = active_banner(dogs)
     if not text:
         return False
-    if tap[1] <= BANNER_H:
+    if tap[1] <= banner_h():
         for d in dogs:
             d.silence(now_ms)
         return True

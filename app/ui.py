@@ -62,6 +62,9 @@ def probe():
     miss = [n for n in wanted if not hasattr(M5.Lcd, n)]
     print("[lcd] %dx%d" % (W, H))
     print("[lcd] MISSING:", ",".join(miss) if miss else "(none)")
+    # the speaker is probed here too, so a device that cannot make a sound
+    # says so in the boot log instead of just never alarming
+    speaker_init()
     return miss
 
 
@@ -318,12 +321,117 @@ def tick_brightness(dimmed=False):
         brightness(_dim if dimmed else _rest)
 
 
-def beep(freq=2000, ms=90, vol=60):
+# --- sound -------------------------------------------------------------------
+# A bare try/except round the speaker is the same mistake that hid the
+# brightness setter for days: if M5.Speaker is not usable on this board the
+# alarm goes silent and nothing anywhere says so. The Tab5 and the CoreS3
+# reach their speakers differently, so the working path is probed once and
+# reported.
+_spk_state = None       # None = not probed, False = no speaker, else a note
+_spk_note = ""
+_spk_vol = None
+
+
+def speaker_note():
+    """What the speaker probe found, for the footer and the boot log."""
+    if _spk_state is None:
+        return ""
+    return "" if _spk_state else ("no sound: " + _spk_note)
+
+
+def speaker_init(verbose=True):
+    """Find a usable speaker and remember how to drive it."""
+    global _spk_state, _spk_note
+    if _spk_state is not None:
+        return _spk_state
+
+    spk = getattr(M5, "Speaker", None)
+    if spk is None:
+        _spk_state, _spk_note = False, "M5.Speaker missing"
+        if verbose:
+            print("[spk] MISSING: M5.Speaker is not bound on this firmware")
+        return False
+
+    steps = []
+
+    # Tab5 runs mic and speaker over one I2S bus through the ES8388. If the
+    # mic is open, begin() on the speaker fails -- which is exactly the shape
+    # of "the small device beeps and the big one does not".
+    mic_end = getattr(getattr(M5, "Mic", None), "end", None)
+    if mic_end:
+        try:
+            mic_end()
+            steps.append("Mic.end")
+        except Exception as e:
+            steps.append("Mic.end failed (%s)" % e)
+
+    begin = getattr(spk, "begin", None)
+    if begin:
+        try:
+            begin()
+            steps.append("begin")
+        except Exception as e:
+            steps.append("begin failed (%s)" % e)
+
+    # some builds need the speaker explicitly enabled
+    for name in ("setVolumePercentage", "setAllChannelVolume", "setVolume"):
+        fn = getattr(spk, name, None)
+        if fn:
+            try:
+                fn(255 if name == "setVolume" else 100)
+                steps.append(name)
+                break
+            except Exception as e:
+                steps.append("%s failed (%s)" % (name, e))
+
+    tone = getattr(spk, "tone", None)
+    if tone is None:
+        _spk_state, _spk_note = False, "M5.Speaker has no tone()"
+        if verbose:
+            print("[spk] MISSING: tone(); have:",
+                  ",".join(sorted(d for d in dir(spk)
+                                  if not d.startswith("_"))))
+        return False
+
     try:
-        M5.Speaker.setVolume(vol)
-        M5.Speaker.tone(freq, ms)
-    except Exception:
-        pass
+        tone(2000, 40)
+        steps.append("tone")
+    except Exception as e:
+        _spk_state, _spk_note = False, "tone() raised %s" % e
+        if verbose:
+            print("[spk] tone() raised:", e)
+        return False
+
+    _spk_state, _spk_note = True, " -> ".join(steps)
+    if verbose:
+        print("[spk] ready via", _spk_note)
+    return True
+
+
+def beep(freq=2000, ms=90, vol=60):
+    global _spk_vol
+    if _spk_state is None:
+        speaker_init()
+    if not _spk_state:
+        return False
+    spk = M5.Speaker
+    try:
+        if vol != _spk_vol:
+            _spk_vol = vol
+            for name, arg in (("setVolume", vol),
+                              ("setVolumePercentage", vol * 100 // 255)):
+                fn = getattr(spk, name, None)
+                if fn:
+                    try:
+                        fn(arg)
+                        break
+                    except Exception:
+                        pass
+        spk.tone(freq, ms)
+        return True
+    except Exception as e:
+        print("[spk] beep failed:", e)
+        return False
 
 
 # --- touch -------------------------------------------------------------------
