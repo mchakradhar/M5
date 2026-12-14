@@ -57,6 +57,7 @@ def ntp_sync(host="pool.ntp.org", force=False, min_interval_s=21600):
         ntptime.host = host
         ntptime.settime()
         _last_ntp = time.time()
+        detect_weekday()
         return True
     except Exception as e:
         print("[ntp] failed:", e)
@@ -120,9 +121,46 @@ def hhmmss(t):
     return "%02d:%02d:%02d" % (t[3], t[4], t[5])
 
 
+# Which day index 0 means. MicroPython is documented as 0 = Monday, but on
+# these M5 builds it is often 0 = Sunday -- the older working code detects it
+# rather than trusting the docs, and it matters: with the wrong convention
+# the market-open test treats Sunday as a trading day and Friday as a
+# weekend, so the watchdog alarms on the wrong days.
+_WD_SUN0 = None
+
+
+def detect_weekday():
+    """Compare what the clock reports against the real day for that date."""
+    global _WD_SUN0
+    try:
+        t = time.localtime()                 # RTC is UTC after an NTP sync
+        if t[0] < 2024:                      # clock not set yet; try later
+            return None
+        reported = int(t[6]) % 7
+        sun0 = _dow(t[0], t[1], t[2])        # 0 = Sunday, from the calendar
+        mon0 = (sun0 - 1) % 7
+        if reported == mon0:
+            _WD_SUN0 = False
+        elif reported == sun0:
+            _WD_SUN0 = True
+        else:
+            _WD_SUN0 = True                  # ambiguous: the safer of the two
+        print("[time] weekday index: %s" % ("0=Sun" if _WD_SUN0 else "0=Mon"))
+    except Exception:
+        pass
+    return _WD_SUN0
+
+
+def weekday(t):
+    """Day of week as 0 = Monday, whatever the board reports."""
+    r = int(t[6]) % 7
+    if _WD_SUN0 is None:
+        detect_weekday()
+    return (r - 1) % 7 if _WD_SUN0 else r
+
+
 def is_weekday(t):
-    # MicroPython weekday: 0 = Monday
-    return t[6] < 5
+    return weekday(t) < 5
 
 
 def minutes(t):

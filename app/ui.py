@@ -233,15 +233,51 @@ _boost_until = 0
 _applied = None
 
 
+_setter = None
+
+
+def _find_setter():
+    """Which call actually moves the backlight.
+
+    The working code for these devices uses Widgets.setBrightness, not
+    M5.Lcd.setBrightness. Calling only the Lcd one inside a try/except means a
+    board that does not bind it silently ignores every brightness change --
+    which looks exactly like a screen stuck too dim."""
+    cands = []
+    if Widgets is not None:
+        cands.append(("Widgets.setBrightness", getattr(Widgets, "setBrightness", None)))
+    cands.append(("Lcd.setBrightness", getattr(M5.Lcd, "setBrightness", None)))
+    for name in ("Display", "Lcd"):
+        obj = getattr(M5, name, None)
+        if obj is not None:
+            cands.append(("M5.%s.setBrightness" % name,
+                          getattr(obj, "setBrightness", None)))
+    for label, fn in cands:
+        if fn is None:
+            continue
+        try:
+            fn(128)
+            print("[lcd] brightness via", label)
+            return fn
+        except Exception:
+            continue
+    print("[lcd] NO brightness control found")
+    return False
+
+
 def brightness(v):
-    """Set the panel directly. Prefer level()/wake() so the boost is tracked."""
-    global _applied
+    """Set the panel. Prefer level()/wake() so the boost is tracked."""
+    global _applied, _setter
     v = max(0, min(255, int(v)))
     if v == _applied:
         return
+    if _setter is None:
+        _setter = _find_setter()
+    if not _setter:
+        return
     _applied = v
     try:
-        M5.Lcd.setBrightness(v)
+        _setter(v)
     except Exception:
         pass
 

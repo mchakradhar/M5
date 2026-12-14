@@ -63,17 +63,20 @@ def battery():
 
 
 def on_mains():
-    """True when running from USB. None when the board will not say."""
-    for name in ("isCharging", "getChargeState"):
-        try:
-            v = getattr(M5.Power, name)()
-            return bool(v)
-        except Exception:
-            pass
+    """True when running from USB. None when the board will not say.
+
+    Order and the `== 1` test come from the working code for these devices:
+    getChargeState returns a state code, not a boolean, so bool() on it would
+    read some non-charging states as mains present."""
     try:
-        return bool(M5.Power.getType())
+        return M5.Power.getChargeState() == 1
     except Exception:
-        return None
+        pass
+    try:
+        return bool(M5.Power.isCharging())
+    except Exception:
+        pass
+    return None
 
 
 # -----------------------------------------------------------------------------
@@ -357,6 +360,9 @@ def run(settle_ms=20000, on_settled=None):
     last_sig = None
     forced = True
     last_power = time.ticks_ms()
+    # the old code repainted everything every five minutes; cheap insurance
+    # against a frame that got corrupted, and far too slow to be seen
+    last_full = time.ticks_ms()
 
     while True:
         M5.update()
@@ -395,6 +401,10 @@ def run(settle_ms=20000, on_settled=None):
                str((d_us or {}).get("current_time_str", "")),
                alarm.active_banner(dogs_)[0],
                battery(), on_mains())
+
+        if time.ticks_diff(time.ticks_ms(), last_full) >= 300000:
+            last_full = time.ticks_ms()
+            forced = True
 
         if forced or sig != last_sig:
             render(d_ind, d_us, dogs_)

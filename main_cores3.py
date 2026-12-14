@@ -133,6 +133,10 @@ def _wifi(config, timeout_s=25):
     try:
         wlan = network.WLAN(network.STA_IF)
         wlan.active(True)
+        try:
+            wlan.config(reconnects=-1)   # keep retrying by itself
+        except Exception:
+            pass
         if wlan.isconnected():
             return wlan
 

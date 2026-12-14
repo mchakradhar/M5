@@ -619,6 +619,7 @@ def run(cfg=None, market="india"):
     # -- which is exactly what a 1-second cadence here did.
     last_sig = None
     forced = True
+    last_full = time.ticks_ms()
 
     while True:
         M5.update()
@@ -646,6 +647,10 @@ def run(cfg=None, market="india"):
         fails, err = watch.failure(market)
         sig = (str((d or {}).get("current_time_str", "")), fails,
                watch.banner_text())
+
+        if time.ticks_diff(time.ticks_ms(), last_full) >= 300000:
+            last_full = time.ticks_ms()      # slow full repaint, as insurance
+            forced = True
 
         if forced or sig != last_sig:
             if d:
