@@ -152,12 +152,23 @@ def draw_heartbeats(d):
         x += 8 if sm else 20
 
 
+def show_signals():
+    """The signal table is dropped on a small screen. Five rows take 124 of
+    240 pixels and leave the account cards eleven, and a card that says an
+    account has stopped is worth more than a row that says BUY."""
+    return not small()
+
+
 def sig_block_h(d):
+    if not show_signals():
+        return 0
     rows = len((d or {}).get("signal_rows", []) or [])
     return sig_head() + max(rows, 1) * sig_row() + 8
 
 
 def draw_signals(d, y):
+    if not show_signals():
+        return 0
     C = ui.C
     pad = 6 if small() else 12
     w = ui.W - 2 * pad

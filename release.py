@@ -96,6 +96,46 @@ def collect(device=None):
     return files
 
 
+def layout_check(files):
+    """A screen whose rows do not fit is a bug you only see on the device.
+
+    The 320x240 build once shipped with eleven pixels left for the account
+    cards; the arithmetic was in a scratch script instead of here, so nothing
+    stopped it."""
+    import re as _re
+    import types as _types
+    bad = []
+    path = os.path.join(ROOT, "app", "india.py")
+    if "app/india.py" not in files or not os.path.exists(path):
+        return bad
+    src = open(path, encoding="utf-8").read()
+
+    def grab(name):
+        m = _re.search(r"^def %s\(.*?(?=^\S|\Z)" % name, src, _re.M | _re.S)
+        return m.group(0) if m else ""
+
+    chunk = ("SIG_HEAD = 28\nSIG_ROW = 36\nTOT_H = 54\n"
+             "HB_Y = 58\nHB_H = 44\n" +
+             "\n".join(grab(n) for n in ("small", "fs", "sig_y", "sig_head",
+                                         "sig_row", "tot_h", "show_signals")))
+    for W, H, name in ((1280, 720, "Tab5"), (320, 240, "CoreS3")):
+        ns = {"ui": _types.SimpleNamespace(W=W, H=H)}
+        try:
+            exec(compile(chunk, "layout", "exec"), ns)
+        except Exception as e:
+            bad.append("layout check could not run: %s" % e)
+            return bad
+        blk = 0
+        if ns["show_signals"]():
+            blk = ns["sig_head"]() + 5 * ns["sig_row"]() + 8
+        used = ns["sig_y"]() + blk + ns["tot_h"]() + (13 if W < 640 else 22) + 12
+        cards = H - used
+        if cards < 60:
+            bad.append("%s (%dx%d): only %d px left for the account cards"
+                       % (name, W, H, cards))
+    return bad
+
+
 def import_check(files):
     """Every `from app.X import` / `import app.X` inside a shipped file must
     resolve to a file this device also carries. Shipping app/india.py without
@@ -180,7 +220,7 @@ def main():
             print("REFUSING: %s is missing %s" % (device, ", ".join(missing)))
             return 1
 
-        bad = compile_check(files) + import_check(files)
+        bad = compile_check(files) + import_check(files) + layout_check(files)
         if bad:
             print("\nREFUSING TO RELEASE -- these do not compile:")
             for b in bad:
