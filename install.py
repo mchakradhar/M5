@@ -6,6 +6,10 @@ Uses mpremote (already in your .venv). Run from the repo root:
 
     .venv\\Scripts\\python.exe install.py COM7            # Tab5 (default)
     .venv\\Scripts\\python.exe install.py COM9 --cores3   # CoreS3 Lite
+
+    # just config.py + id.py, a couple of seconds -- for trying a rotation
+    # or a brightness without reinstalling everything
+    .venv\\Scripts\\python.exe install.py COM9 --cores3 --config
     .venv\\Scripts\\python.exe install.py COM7 --main     # main.py only
     .venv\\Scripts\\python.exe install.py COM7 --wipe     # clear OTA state too
     .venv\\Scripts\\python.exe install.py COM7 --clean    # also delete /.stage and /.bak
@@ -67,6 +71,21 @@ def device_files(device):
     return [f for f in files if f not in CORE]
 
 
+def _write_id(port, spec):
+    """id.py is what config.py reads to know which machine it is on. Written
+    here rather than kept in the repo: it is the one genuinely per-device
+    file, and hand-editing it is the step worth removing."""
+    idp = os.path.join(ROOT, "_id_tmp.py")
+    with open(idp, "w") as f:
+        f.write("# written by install.py -- not shipped over the air\n")
+        f.write("DEVICE = %r\n" % spec["id"])
+    rc = mp(port, "fs", "cp", "_id_tmp.py", ":id.py")
+    os.remove(idp)
+    if rc != 0:
+        print("FAILED on id.py")
+    return rc
+
+
 def pick_device(argv):
     for d in DEVICES:
         if ("--" + d) in argv:
@@ -92,7 +111,11 @@ def main():
     spec = DEVICES[device]
     print("device: %s   main <- %s   id.py DEVICE=%s"
           % (device, spec["main"], spec["id"]))
+    if device == "tab5" and "--cores3" not in sys.argv:
+        print("   (no --cores3 given, so installing the Tab5 build:")
+        print("    its 1280x720 screens, not the CoreS3 status board)")
     boot_only = "--main" in sys.argv
+    config_only = "--config" in sys.argv
     wipe = "--wipe" in sys.argv
     clean = "--clean" in sys.argv or wipe
 
@@ -110,6 +133,17 @@ def main():
         # /.bak behind, and this filesystem is small enough that they matter
         print("clearing /.stage and /.bak")
         mp(port, "exec", CLEANUP)
+
+    if config_only:
+        # config.py and id.py are the only files you iterate on, and both are
+        # cable-only, so this is the loop worth making short
+        if mp(port, "fs", "cp", "config.py", ":config.py") != 0:
+            print("FAILED on config.py")
+            return 1
+        if _write_id(port, spec) != 0:
+            return 1
+        print("\nconfig.py and id.py replaced. Power cycle the device.")
+        return 0
 
     if boot_only:
         mp(port, "fs", "cp", spec["main"], ":main.py")
@@ -136,17 +170,7 @@ def main():
             print("FAILED on %s" % f)
             return 1
 
-    # id.py is what config.py reads to know which machine it is on. Written
-    # here rather than kept in the repo: it is the one genuinely per-device
-    # file, and hand-editing it is exactly the step worth removing.
-    idp = os.path.join(ROOT, "_id_tmp.py")
-    with open(idp, "w") as f:
-        f.write("# written by install.py -- not shipped over the air\n")
-        f.write("DEVICE = %r\n" % spec["id"])
-    rc = mp(port, "fs", "cp", "_id_tmp.py", ":id.py")
-    os.remove(idp)
-    if rc != 0:
-        print("FAILED on id.py")
+    if _write_id(port, spec) != 0:
         return 1
 
     for f in APP:

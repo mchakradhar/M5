@@ -24,10 +24,29 @@ from app.book import compute_totals, unfmt
 
 import config
 
-H_HEAD = 18
-H_BIG = 58
-H_ROW = 26
-H_FOOT = 14
+# Laid out as a share of the screen so it survives a rotation: 320x240 and
+# 240x320 both work out sensible. Sizes are deliberately generous -- this is
+# a thing you glance at from across a room, not a page you read.
+H_HEAD = 20
+H_BIG = 76
+H_ROW = 34
+H_FOOT = 16
+
+F_HEAD = 12
+F_BIG = 40
+F_SUB = 18
+F_ROW = 24
+F_FOOT = 12
+
+
+def fit_geometry():
+    """Give the headline whatever the two market rows and the chrome leave."""
+    global H_BIG, H_ROW, F_BIG, F_ROW
+    free = ui.H - H_HEAD - H_FOOT - 16
+    H_ROW = max(26, min(40, free // 5))
+    H_BIG = max(46, free - 2 * H_ROW)
+    F_BIG = 40 if H_BIG >= 56 else 24
+    F_ROW = 24 if H_ROW >= 30 else 18
 
 _dev = None
 _was_mains = None
@@ -117,7 +136,7 @@ def draw_head(y):
     C = ui.C
     ui.rect(0, 0, ui.W, 4, C["spine"])
     ui.rect(0, y, ui.W, H_HEAD, C["bg"])
-    ui.font(12)
+    ui.font(F_HEAD)
     ty = y + 2
     try:
         clock = net.hhmmss(net.local_tuple(config.INDIA_TZ_OFFSET))[:5] + " IST"
@@ -147,34 +166,42 @@ def draw_head(y):
 def draw_big(y, line1, line2, col):
     C = ui.C
     ui.rect(0, y, ui.W, H_BIG, C["bg"])
-    ui.font(40)
-    if ui.tw(line1) > ui.W - 12:
-        ui.font(24)
-    ui.text_center(line1, ui.W // 2, y + 4, col, C["bg"])
+    # drop a size at a time rather than clipping: the headline is the whole
+    # point of this screen and a truncated one is useless
+    size = F_BIG
+    for cand in (F_BIG, 24, 18, 12):
+        ui.font(cand)
+        size = cand
+        if ui.tw(line1) <= ui.W - 10:
+            break
+    top = y + (H_BIG - (size + (22 if line2 else 0))) // 2
+    ui.text_center(line1, ui.W // 2, top, col, C["bg"])
     if line2:
-        ui.font(18)
-        ui.text_center(ui.clip(line2, ui.W - 12), ui.W // 2, y + 38,
-                       C["muted"], C["bg"])
+        ui.font(F_SUB)
+        if ui.tw(line2) > ui.W - 10:
+            ui.font(12)
+        ui.text_center(ui.clip(line2, ui.W - 8), ui.W // 2,
+                       top + size + 6, C["muted"], C["bg"])
 
 
 def draw_market(y, label, d, market, enabled):
     """One line: name, a dot per script, equity and open P&L."""
     C = ui.C
     ui.rect(0, y, ui.W, H_ROW, C["bg"])
-    ui.font(18)
+    ui.font(F_ROW)
     ty = y + (H_ROW - ui.fh()) // 2
 
     ui.text(label, 6, ty, C["muted"], C["bg"])
 
     run, tot = tally(d)
-    x = 48
+    x = 8 + ui.tw("IND") + 10
     if tot:
         for a in (d.get("accounts") or []):
             if not isinstance(a, dict) or "start_ok" not in a:
                 continue
             good = a.get("ok") and a.get("start_ok") and not a.get("stale")
-            ui.dot(x, y + H_ROW // 2, 4, C["ok"] if good else C["alert"])
-            x += 12
+            ui.dot(x, y + H_ROW // 2, 5, C["ok"] if good else C["alert"])
+            x += 14
     else:
         ui.text("--", x, ty, C["faint"], C["bg"])
 
@@ -191,7 +218,7 @@ def draw_market(y, label, d, market, enabled):
     if eq is None:
         return
 
-    ui.font(18)
+    ui.font(F_ROW)
     pl_txt = signed(pl, market) if pl is not None else ""
     if pl_txt:
         try:
@@ -208,7 +235,7 @@ def draw_market(y, label, d, market, enabled):
 def draw_foot(y, d_ind, d_us):
     C = ui.C
     ui.rect(0, y, ui.W, H_FOOT, C["bg"])
-    ui.font(12)
+    ui.font(F_FOOT)
     bits = []
     for d in (d_ind, d_us):
         if d and d.get("sig_age") is not None and not closed(d):
@@ -255,6 +282,7 @@ def headline(dogs_, d_ind, d_us):
 
 
 def render(d_ind, d_us, dogs_):
+    fit_geometry()
     ui.start()
     try:
         y = 4
@@ -305,6 +333,9 @@ def run(settle_ms=20000, on_settled=None):
     global _dev
     ui.boot(getattr(config, "THEME", "dark"))
     ui.probe()
+    fit_geometry()
+    print("[status] %dx%d  rotation=%s  big=%d row=%d"
+          % (ui.W, ui.H, getattr(config, "ROTATION", "?"), H_BIG, H_ROW))
     _d = getattr(config, "DISPLAY", {}) or {}
     ui.set_levels(rest=_d.get("brightness", getattr(config, "BRIGHTNESS", 180)),
                   dim=_d.get("dim_brightness", 60),

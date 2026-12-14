@@ -1,5 +1,5 @@
 {
-  "built": "2026-12-14 00:28:20",
+  "built": "2026-12-14 00:33:34",
   "device": "cores3",
   "files": {
     "app/__init__.py": {
@@ -19,8 +19,8 @@
       "size": 4314
     },
     "app/status.py": {
-      "sha256": "6be38c46c7789876ebac8032a8dc8b54dc4c1ee2f51d9055b3dec295a4145dfd",
-      "size": 11008
+      "sha256": "2897f25341b3c2672ba4072255fd524dd52765c77a3ac464e3cdfa04107ac5d3",
+      "size": 12160
     },
     "app/ui.py": {
       "sha256": "8a3388a9150585fd443339d9bb80ac699d507c378a8a83891fc0de51a90c4613",
@@ -43,5 +43,5 @@
       "size": 10799
     }
   },
-  "version": "2026.12.14.0028"
+  "version": "2026.12.14.0033"
 }
