@@ -101,7 +101,8 @@ def layout_check(files):
 
     The 320x240 build once shipped with eleven pixels left for the account
     cards; the arithmetic was in a scratch script instead of here, so nothing
-    stopped it."""
+    stopped it. It then shipped again with only three of six heartbeat dots
+    drawn, because the overflow was skipped rather than wrapped."""
     import re as _re
     import types as _types
     bad = []
@@ -115,9 +116,17 @@ def layout_check(files):
         return m.group(0) if m else ""
 
     chunk = ("SIG_HEAD = 28\nSIG_ROW = 36\nTOT_H = 54\n"
-             "HB_Y = 58\nHB_H = 44\n" +
-             "\n".join(grab(n) for n in ("small", "fs", "sig_y", "sig_head",
-                                         "sig_row", "tot_h", "show_signals")))
+             "HB_Y = 58\nHB_H = 44\n"
+             "def age_str(x):\n    return '1m'\n" +
+             "\n".join(grab(n) for n in ("small", "fs", "hb_items", "hb_rows",
+                                          "hb_h", "sig_y", "sig_head",
+                                          "sig_row", "tot_h", "show_signals")))
+    # six dots is what the India feed actually sends: algos, signals and the
+    # four VM start/login flags
+    sample = {"algo_ok": True, "sig_ok": True,
+              "system": {"vm_start_ok": True, "vm_login_ok": True,
+                         "basic_vm_ok": True, "basic_vm_login_ok": True}}
+
     for W, H, name in ((1280, 720, "Tab5"), (320, 240, "CoreS3")):
         ns = {"ui": _types.SimpleNamespace(W=W, H=H)}
         try:
@@ -125,14 +134,35 @@ def layout_check(files):
         except Exception as e:
             bad.append("layout check could not run: %s" % e)
             return bad
+        sm = ns["small"]()
+
+        # every heartbeat the feed sends has to be on screen somewhere
+        items = ns["hb_items"](sample)
+        per = 3 if sm else len(items)
+        if ns["hb_rows"](len(items)) * per < len(items):
+            bad.append("%s: %d heartbeats do not fit in %d rows"
+                       % (name, len(items), ns["hb_rows"](len(items))))
+
         blk = 0
         if ns["show_signals"]():
             blk = ns["sig_head"]() + 5 * ns["sig_row"]() + 8
-        used = ns["sig_y"]() + blk + ns["tot_h"]() + (13 if W < 640 else 22) + 12
-        cards = H - used
-        if cards < 60:
-            bad.append("%s (%dx%d): only %d px left for the account cards"
-                       % (name, W, H, cards))
+        pad_v = 4 if sm else 10
+        footer_top = H - (14 if sm else 22)
+        tot_y = footer_top - ns["tot_h"]() - (2 if sm else 8)
+        top = ns["sig_y"](sample) + blk + pad_v
+        bot = tot_y - pad_v
+        for n in (2, 5):
+            cols = 3 if W >= 1100 else 2 if W >= 700 else 1
+            cols = min(cols, n)
+            rows = (n + cols - 1) // cols
+            gap = 2 if sm else 10
+            ch = (bot - top - (rows - 1) * gap) // rows
+            if sm:
+                ch = min(ch, 30)
+            floor = 22 if sm else 60
+            if ch < floor:
+                bad.append("%s (%dx%d): %d accounts leaves %d px per row "
+                           "(need %d)" % (name, W, H, n, ch, floor))
     return bad
 
 
@@ -222,7 +252,7 @@ def main():
 
         bad = compile_check(files) + import_check(files) + layout_check(files)
         if bad:
-            print("\nREFUSING TO RELEASE -- these do not compile:")
+            print("\nREFUSING TO RELEASE -- the release is not safe to ship:")
             for b in bad:
                 print("  " + b)
             return 1

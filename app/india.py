@@ -46,8 +46,10 @@ SIG_HEAD = 28
 SIG_ROW = 36
 
 
-def sig_y():
-    return 50 if small() else (HB_Y + HB_H + 8)
+def sig_y(d=None):
+    if small():
+        return 28 + hb_h(d) + 2
+    return HB_Y + HB_H + 8
 
 
 def sig_head():
@@ -103,26 +105,31 @@ def draw_header(d):
     ui.text_right("%s %s" % (clock, TZ), ui.W - pad, y + 12, C["muted"], C["bg"])
 
 
-def draw_heartbeats(d):
-    C = ui.C
-    sm0 = small()
-    pad = 6 if sm0 else 12
-    y = (28 if sm0 else HB_Y)
-    h = (20 if sm0 else HB_H)
-    ui.rect(0, y, ui.W, h, C["bg"])
+def hb_rows(n):
+    """How many rows the heartbeat dots need at this width."""
+    if not small():
+        return 1
+    return 1 if n <= 3 else (n + 2) // 3
+
+
+def hb_h(d):
+    if not small():
+        return HB_H
+    n = len(hb_items(d))
+    return max(1, hb_rows(n)) * 15 + 2
+
+
+def hb_items(d):
     if not d:
-        return
+        return []
     s = d.get("system", {}) or {}
-    # labels for the keys the India feed sends; anything else is derived, so a
-    # different market's system dict renders correctly instead of showing
-    # four dead India dots
     known = {
         "vm_start_ok": "VM Z start", "vm_login_ok": "VM Z login",
         "basic_vm_ok": "VM D start", "basic_vm_login_ok": "VM D login",
     }
     items = [
         ("algos", d.get("algo_ok"), age_str(d.get("algo_age"))),
-        ("signal cloud", d.get("sig_ok"), age_str(d.get("sig_age"))),
+        ("signals", d.get("sig_ok"), age_str(d.get("sig_age"))),
     ]
     order = ["vm_start_ok", "vm_login_ok", "basic_vm_ok", "basic_vm_login_ok"]
     keys = [k for k in order if k in s] + [k for k in sorted(s) if k not in order]
@@ -132,24 +139,53 @@ def draw_heartbeats(d):
             label = k[:-3] if k.endswith("_ok") else k
             label = label.replace("_", " ")
         items.append((label, s.get(k), ""))
+    return items
+
+
+def draw_heartbeats(d):
+    """Every server and login dot has to be visible -- that is the whole
+    point of them. On a narrow screen they wrap onto more rows rather than
+    the overflow simply not being drawn, which hid half of them."""
+    C = ui.C
     sm = small()
-    ui.font(fs(18, 12))
-    x = pad
-    ty = y + (h - ui.fh()) // 2
-    for label, ok, extra in items:
-        r = 4 if sm else 5
-        step = 12 if sm else 18
-        if x + step + ui.tw(label) > ui.W - pad:
-            break                      # out of room; the rest would overlap
-        ui.dot(x + (4 if sm else 6), y + h // 2, r,
-               C["ok"] if ok else C["alert"])
-        x += step
-        ui.text(label, x, ty, C["muted"], C["bg"])
-        x += ui.tw(label) + (4 if sm else 6)
-        if extra and not sm:
-            ui.text(extra, x, ty, C["text"], C["bg"])
-            x += ui.tw(extra) + 6
-        x += 8 if sm else 20
+    pad = 6 if sm else 12
+    y = 28 if sm else HB_Y
+    h = hb_h(d)
+    ui.rect(0, y, ui.W, h, C["bg"])
+    items = hb_items(d)
+    if not items:
+        return
+
+    if not sm:
+        ui.font(18)
+        x = pad
+        ty = y + (h - ui.fh()) // 2
+        for label, ok, extra in items:
+            ui.dot(x + 6, y + h // 2, 5, C["ok"] if ok else C["alert"])
+            x += 18
+            ui.text(label, x, ty, C["muted"], C["bg"])
+            x += ui.tw(label) + 6
+            if extra:
+                ui.text(extra, x, ty, C["text"], C["bg"])
+                x += ui.tw(extra) + 6
+            x += 20
+        return
+
+    # short labels so three fit across 320 px
+    shortcut = {"signal cloud": "signals", "VM Z start": "Z-st",
+                "VM Z login": "Z-log", "VM D start": "D-st",
+                "VM D login": "D-log", "publisher ok": "pub",
+                "feed sip": "sip", "signals": "sig"}
+    ui.font(9)
+    per = 3
+    cw = (ui.W - 2 * pad) // per
+    for i, (label, ok, _extra) in enumerate(items):
+        col, row = i % per, i // per
+        cx = pad + col * cw
+        cy = y + row * 15
+        ui.dot(cx + 4, cy + 7, 3, C["ok"] if ok else C["alert"])
+        ui.text(ui.clip(shortcut.get(label, label), cw - 14), cx + 10, cy + 1,
+                C["muted"], C["bg"])
 
 
 def show_signals():
@@ -343,17 +379,75 @@ def draw_card_detail(a, x, y, w, bottom):
         ui.text_right(ui.clip(value, colw - 100), cx + colw, cy, col, C["panel"])
 
 
+def draw_card_row(a, x, y, w, h, ok, halted):
+    """One account as a single compact row.
+
+    A 320 px screen gives each of five accounts about 26 px. The full card
+    needs ~120 for the money row, the chips and the gauge, and nothing in it
+    checked against the card's own bottom edge -- so it drew straight through
+    into the row below, which is the overlap you could see. Margin and P&L
+    belong on the Tab5; here the question is only whether the account is
+    alive, so the row carries the two status dots, the name, the state and
+    the age, and nothing else."""
+    C = ui.C
+    ui.rect(x, y, w, h, C["panel"])
+    if not ok or halted:
+        ui.rect(x, y, 3, h, C["alert"])
+
+    mid = y + h // 2
+    ui.dot(x + 11, mid, 3, C["ok"] if a.get("start_ok", True) else C["alert"])
+    ui.dot(x + 21, mid, 3, C["ok"] if a.get("token_ok", True) else C["alert"])
+
+    rx = x + w - 6
+    ui.font(9)
+    fy = mid - ui.fh() // 2
+    if "trade_age" in a:
+        t = age_str(a.get("trade_age"))
+        ui.text_right(t, rx, fy,
+                      C["alert"] if a.get("stale") else C["muted"], C["panel"])
+        rx -= ui.tw(t) + 6
+
+    if halted:
+        st, scol = "HALT", C["alert"]
+    elif not ok:
+        st, scol = "ERR", C["alert"]
+    else:
+        st = SHORT_STATE.get(a.get("state", ""), a.get("state", ""))[:6]
+        scol = state_colour(a.get("color", "reset"))
+    if st:
+        ui.text_right(st, rx, fy, scol, C["panel"])
+        rx -= ui.tw(st) + 6
+
+    ui.font(12)
+    nx = x + 29
+    ui.text(ui.clip(a.get("name", "?"), max(10, rx - nx)), nx,
+            mid - ui.fh() // 2, C["text"], C["panel"])
+
+
+SHORT_STATE = {
+    "FLAT SIZING": "FLAT",
+    "GROWTH": "GROW",
+    "RESET": "RESET",
+    "VIRTUAL": "VIRT",
+    "HALTED": "HALT",
+}
+
+
 def draw_card(a, x, y, w, h):
     C = ui.C
     ok = a.get("ok", False)
     halted = bool(a.get("halted"))
-    ui.rrect_fill(x, y, w, h, 8, C["panel"])
-    edge = C["alert"] if (not ok or halted) else C["line"]
-    ui.rrect_line(x, y, w, h, 8, edge)
-    if halted:
-        ui.rrect_line(x + 1, y + 1, w - 2, h - 2, 8, C["alert"])
+    if not small():
+        ui.rrect_fill(x, y, w, h, 8, C["panel"])
+        edge = C["alert"] if (not ok or halted) else C["line"]
+        ui.rrect_line(x, y, w, h, 8, edge)
+        if halted:
+            ui.rrect_line(x + 1, y + 1, w - 2, h - 2, 8, C["alert"])
 
-    hh = 18 if small() else 30
+    if small():
+        return draw_card_row(a, x, y, w, h, ok, halted)
+
+    hh = 30
     ui.rect(x + 1, y + 1, w - 2, hh, C["panel2"])
     ui.hline(x + 1, y + hh, w - 2, C["line"])
 
@@ -490,12 +584,15 @@ def draw_cards(d, y, bottom):
     cols = 3 if ui.W >= 1100 else 2 if ui.W >= 700 else 1
     cols = min(cols, len(accounts))
     if small():
-        pad, gap = 4, 4
+        pad, gap = 4, 2
     rows = (len(accounts) + cols - 1) // cols
     cw = (ui.W - 2 * pad - (cols - 1) * gap) // cols
     ch = (avail_h - (rows - 1) * gap) // rows
-    # no cap: a short book gets taller cards, and draw_card fills the extra
-    # room with a detail block
+    if small():
+        # rows, not cards: two US accounts should not become two 55 px slabs
+        ch = min(ch, 30)
+    # on the big screen there is no cap: a short book gets taller cards, and
+    # draw_card fills the extra room with a detail block
 
     for i, a in enumerate(accounts):
         cx = pad + (i % cols) * (cw + gap)
@@ -587,7 +684,9 @@ def draw_footer(stamp, fails, err):
     sm = small()
     pad = 6 if sm else 12
     y = ui.H - (13 if sm else 20)
-    ui.rect(0, y, ui.W, 20, C["bg"])
+    # clear to the real bottom edge -- a hardcoded 20 ran 7 px off a 240 px
+    # screen, so the band was being painted past the end of the framebuffer
+    ui.rect(0, y, ui.W, ui.H - y, C["bg"])
     ui.font(fs(12, 9))
     try:
         import ota
@@ -601,10 +700,14 @@ def draw_footer(stamp, fails, err):
         ui.text("PUBLISHER: " + ui.clip(_pub_alert, 420), pad, y + 3,
                 C["deesc"], C["bg"])
     else:
-        ui.text("updated %s   |   build %s   |   tap header for home"
-                % (stamp, ver), pad, y + 3, C["faint"], C["bg"])
+        if sm:
+            ui.text("%s  |  %s" % (stamp, ver), pad, y + 2, C["faint"], C["bg"])
+        else:
+            ui.text("updated %s   |   build %s   |   tap header for home"
+                    % (stamp, ver), pad, y + 3, C["faint"], C["bg"])
         if ota_err:
-            ui.text_right("OTA: " + ota_err, ui.W - pad - 120, y + 3,
+            ui.text_right("OTA: " + ui.clip(ota_err, ui.W * 0.4),
+                          ui.W - pad - (40 if sm else 120), y + (2 if sm else 3),
                           C["alert"], C["bg"])
     try:
         import network
@@ -622,21 +725,22 @@ def render(d, stamp, fails, err):
     try:
         draw_header(d)
         draw_heartbeats(d)
-        sy = sig_y()
+        sy = sig_y(d)
         # clear the gap under the heartbeats; without this the boot splash
         # title survives behind the signal panel
-        hb_end = (48 if small() else HB_Y + HB_H)
+        hb_end = (28 + hb_h(d)) if small() else (HB_Y + HB_H)
         ui.rect(0, hb_end, ui.W, max(0, sy - hb_end), ui.C["bg"])
         sh = draw_signals(d, sy)
 
         footer_top = ui.H - (14 if small() else 22)
+        pad_v = 4 if small() else 10
         totals = compute_totals(d)
         if totals:
-            tot_y = footer_top - tot_h() - (4 if small() else 8)
-            draw_cards(d, sy + sh + 10, tot_y - 10)
+            tot_y = footer_top - tot_h() - (2 if small() else 8)
+            draw_cards(d, sy + sh + pad_v, tot_y - pad_v)
             draw_totals(totals, tot_y)
         else:
-            draw_cards(d, sy + sh + 10, footer_top - 10)
+            draw_cards(d, sy + sh + pad_v, footer_top - pad_v)
 
         draw_footer(stamp, fails, err)
     finally:
