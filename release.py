@@ -223,23 +223,27 @@ def import_check(files):
 
 
 def render_check(files):
-    """Run test_render.py: every screen drawn against a fake canvas.
+    """Run the off-device test suites: every screen drawn against a fake
+    canvas, and the alarm's sound path.
 
     layout_check does the arithmetic; this one actually calls the drawing
     code and fails if any primitive lands outside the box it was given.
     Three separate overlaps shipped before this existed."""
     import subprocess
-    path = os.path.join(ROOT, "test_render.py")
-    if not os.path.exists(path):
-        return []
     if not any(f.startswith("app/") for f in files):
         return []
-    r = subprocess.run([sys.executable, "-I", path], cwd=ROOT,
-                       capture_output=True, text=True)
-    if r.returncode == 0:
-        return []
-    tail = (r.stdout + r.stderr).strip().splitlines()
-    return ["test_render.py failed: " + (tail[-1] if tail else "no output")]
+    bad = []
+    for name in ("test_render.py", "test_sound.py"):
+        path = os.path.join(ROOT, name)
+        if not os.path.exists(path):
+            continue
+        r = subprocess.run([sys.executable, "-I", path], cwd=ROOT,
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            continue
+        tail = (r.stdout + r.stderr).strip().splitlines()
+        bad.append("%s failed: %s" % (name, tail[-1] if tail else "no output"))
+    return bad
 
 
 def compile_check(files):

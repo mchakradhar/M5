@@ -422,23 +422,21 @@ def tick_sound(dogs, now_ms, config):
                 ui.wake(60)        # an alarm nobody can read is half an alarm
             except Exception:
                 pass
+            # each tone now runs to completion before the next starts.
+            # They used to be fired back to back, so every one but the last
+            # was cut off after 80 ms -- audible as a click on the CoreS3
+            # buzzer, inaudible on the Tab5's speaker.
             if d.cfg.get("tone") == "us":
-                ui.beep(1400, 160, vol)
-                time.sleep_ms(90)
-                ui.beep(1900, 160, vol)
+                ui.play(((1400, 260), (1900, 260), (1400, 260)), vol)
             else:
-                ui.beep(2600, 140, vol)
-                time.sleep_ms(80)
-                ui.beep(2600, 140, vol)
+                ui.play(((2000, 260), (2600, 260), (2000, 260)), vol)
         _was_firing = True
         return
 
     if _was_firing and not any_firing:
         _was_firing = False
         try:
-            ui.beep(1800, 110, 60)
-            time.sleep_ms(60)
-            ui.beep(2400, 160, 60)
+            ui.play(((1800, 160), (2400, 220)), 160)
         except Exception:
             pass
 

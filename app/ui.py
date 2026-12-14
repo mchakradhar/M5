@@ -373,14 +373,22 @@ def speaker_init(verbose=True):
         except Exception as e:
             steps.append("begin failed (%s)" % e)
 
-    # some builds need the speaker explicitly enabled
-    for name in ("setVolumePercentage", "setAllChannelVolume", "setVolume"):
+    # the Tab5 routes the speaker through a power amplifier that has to be
+    # switched on; the CoreS3 buzzer does not care either way
+    pa = getattr(spk, "setPA", None)
+    if pa:
+        try:
+            pa(True)
+            steps.append("setPA")
+        except Exception as e:
+            steps.append("setPA failed (%s)" % e)
+
+    for name, arg in (("setAllChannelVolume", 255), ("setVolume", 255)):
         fn = getattr(spk, name, None)
         if fn:
             try:
-                fn(255 if name == "setVolume" else 100)
+                fn(arg)
                 steps.append(name)
-                break
             except Exception as e:
                 steps.append("%s failed (%s)" % (name, e))
 
@@ -409,6 +417,17 @@ def speaker_init(verbose=True):
 
 
 def beep(freq=2000, ms=90, vol=60):
+    """Play one tone and wait for it to finish.
+
+    tone() returns immediately, so the old code fired three of them back to
+    back and each one cut the last off after 80 ms. A piezo buzzer turns an
+    80 ms pulse into a sharp click you hear across a room; the Tab5's
+    speaker turns it into a tick you do not notice at all. That -- not a
+    missing speaker -- is why the small device alarmed and the big one
+    seemed silent.
+
+    The wait is bounded and the tone is stopped explicitly, so a build whose
+    tone() ignores its duration cannot leave the speaker running."""
     global _spk_vol
     if _spk_state is None:
         speaker_init()
@@ -418,20 +437,48 @@ def beep(freq=2000, ms=90, vol=60):
     try:
         if vol != _spk_vol:
             _spk_vol = vol
-            for name, arg in (("setVolume", vol),
-                              ("setVolumePercentage", vol * 100 // 255)):
+            for name, arg in (("setAllChannelVolume", vol),
+                              ("setVolume", vol)):
                 fn = getattr(spk, name, None)
                 if fn:
                     try:
                         fn(arg)
-                        break
                     except Exception:
                         pass
         spk.tone(freq, ms)
+
+        playing = getattr(spk, "isPlaying", None)
+        t0 = time.ticks_ms()
+        limit = ms + 60
+        while time.ticks_diff(time.ticks_ms(), t0) < limit:
+            if playing is not None:
+                try:
+                    if not playing():
+                        break
+                except Exception:
+                    playing = None
+            time.sleep_ms(5)
+
+        stop = getattr(spk, "stop", None)
+        if stop:
+            try:
+                stop()
+            except Exception:
+                pass
         return True
     except Exception as e:
         print("[spk] beep failed:", e)
         return False
+
+
+def play(seq, vol=255):
+    """A sequence of (freq, ms) with a real gap between them."""
+    for i, (freq, ms) in enumerate(seq):
+        if i:
+            time.sleep_ms(70)
+        if not beep(freq, ms, vol):
+            return False
+    return True
 
 
 # --- touch -------------------------------------------------------------------
