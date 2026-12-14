@@ -1,81 +1,177 @@
 # =============================================================================
-# config.py  --  DEVICE-LOCAL. Never in the repo, never touched by OTA.
+# config.py  --  ONE file, BOTH devices. DEVICE-LOCAL, never shipped over the
+# air, never committed.
 #
-# This is the only file holding secrets. Install it by hand once; every
-# future update leaves it alone.
+# Copy the same file to the Tab5 and to the CoreS3 Lite. Each works out which
+# machine it is at boot and reads only its own block, so the Wi-Fi password
+# and the dashboard URLs are written once and cannot drift apart.
+#
+#   install.py COM7            -> Tab5
+#   install.py COM9 --cores3   -> CoreS3 Lite
+#
+# Both get this identical file.
 # =============================================================================
 
-# --- Display ---------------------------------------------------------------
-ROTATION   = 1        # 1 = landscape 1280x720
-BRIGHTNESS = 130      # 0-255
-THEME      = "dark"   # "dark" or "light"
+# -----------------------------------------------------------------------------
+# Which machine is this?
+#
+# Three ways, in order, so neither a missing file nor an unknown board can
+# leave it guessing:
+#
+#   1. DEVICE_OVERRIDE below, if you set it.
+#   2. id.py -- one line, written by install.py, never shipped over the air.
+#      This is the one that normally decides.
+#   3. what MicroPython reports, as a backstop. The Tab5 is the only
+#      ESP32-P4 here and the CoreS3 Lite the only ESP32-S3.
+#
+# id.py looks like this, and install.py writes it for you:
+#
+#       # written by install.py -- do not ship over the air
+#       DEVICE = "TAB5"        # or "CORES3"
+# -----------------------------------------------------------------------------
+DEVICE_OVERRIDE = None          # "tab5" or "cores3" to force it
+
+_NAMES = {"tab5": "tab5", "m5tab5": "tab5", "tab": "tab5",
+          "cores3": "cores3", "m5cores3": "cores3", "cores3lite": "cores3",
+          "cores3_lite": "cores3", "s3": "cores3"}
+
+
+def _from_id():
+    try:
+        import id as dev_id
+    except Exception:
+        return None
+    name = str(getattr(dev_id, "DEVICE", "")).strip().lower().replace("-", "")
+    return _NAMES.get(name)
+
+
+def _from_hardware():
+    import sys
+    marks = []
+    for get in (lambda: sys.implementation._build,        # "M5STACK_Tab5"
+                lambda: sys.implementation._machine,
+                lambda: __import__("os").uname().machine):
+        try:
+            marks.append(str(get()))
+        except Exception:
+            pass
+    blob = " ".join(marks).lower()
+
+    if "tab5" in blob:
+        return "tab5", blob
+    if "cores3" in blob or "core s3" in blob:
+        return "cores3", blob
+    if "esp32p4" in blob or "esp32-p4" in blob:
+        return "tab5", blob
+    if "esp32s3" in blob or "esp32-s3" in blob:
+        return "cores3", blob
+
+    # last resort: the screen. main.py calls M5.begin() before importing this,
+    # so the panel is already up.
+    try:
+        import M5
+        return ("tab5" if M5.Lcd.width() >= 640 else "cores3"), blob + " [screen]"
+    except Exception:
+        return None, blob
+
+
+if DEVICE_OVERRIDE:
+    DEVICE, _HOW = DEVICE_OVERRIDE, "DEVICE_OVERRIDE"
+else:
+    DEVICE, _HOW = _from_id(), "id.py"
+    if DEVICE is None:
+        DEVICE, _seen = _from_hardware()
+        _HOW = "hardware (%s)" % _seen
+
+if DEVICE not in ("tab5", "cores3"):
+    # Guessing here would hand the device the wrong OTA file set and send it
+    # into a crash-and-rollback loop, so stop with something readable.
+    raise ValueError("cannot tell which device this is (%s). "
+                     "Set DEVICE_OVERRIDE at the top of config.py." % _HOW)
+
+print("[config] device: %s  (by %s)" % (DEVICE, _HOW))
+
+_TAB5 = DEVICE == "tab5"
+
+# =============================================================================
+# SHARED -- edit these. They are the same on both devices.
+# =============================================================================
 
 # --- Wi-Fi -----------------------------------------------------------------
-# Tried in order at boot. Networks you add from the on-screen picker are saved
-# to /networks.json and tried before these.
+# Tried in order at boot. Networks added from the on-screen picker are saved
+# to the device and tried before these.
 WIFI_LIST = [
-    {"ssid": "lilarecha",   "password": "YOUR_HOME_PASSWORD"},
+    {"ssid": "lilarecha_iot", "password": "YOUR_PASSWORD"},
     {"ssid": "YOUR_PHONE_HOTSPOT", "password": "YOUR_HOTSPOT_PASSWORD"},
 ]
-
-# --- Over-the-air updates --------------------------------------------------
-# Public repo: no token, no expiry, nothing secret on the device.
-# raw_base is the raw.githubusercontent.com path to the branch root.
-#
-# If you ever switch the repo to private, set private=True and fill in
-# owner/repo/branch/token -- private files come from the GitHub Contents API,
-# because raw.githubusercontent.com will not serve them with a token. The
-# token must be fine-grained, this repo only, Contents: Read-only.
-OTA = {
-    "enabled": True,
-    "private": False,
-
-    "raw_base": "https://raw.githubusercontent.com/mchakradhar/M5/main",
-
-    # only used when private=True
-    "owner":  "mchakradhar",
-    "repo":   "M5",
-    "branch": "main",
-    "token":  None,
-
-    "check_on_boot": True,
-    "check_interval_min": 15,   # also polled while the app runs
-}
 
 # --- Data feeds ------------------------------------------------------------
 INDIA = {
     "url": "https://YOUR-APP.azurewebsites.net/livedata2/",
-    "headers": {},              # {"X-Dash-Key": "..."} if you set TAB5_KEY
-    "refresh_s": 30,
-    "mv_limit": 200,            # keep equal to IND_MV_LIMIT_DEFAULT
-}
-
-US = {
-    "url": "https://YOUR-APP.azurewebsites.net/livedata_us/",
     "headers": {},
     "refresh_s": 30,
     "mv_limit": 200,
 }
 
-# --- Market hours, for the home screen's auto-pick -------------------------
-# India has no DST, so its offset is constant.
-INDIA_TZ_OFFSET = 19800
-
-# New York is handled automatically: second Sunday in March to first Sunday
-# in November. Set NY_TZ_AUTO_DST = False to pin NY_TZ_OFFSET yourself.
-NY_TZ_AUTO_DST  = True
-NY_TZ_OFFSET    = -18000        # only used when NY_TZ_AUTO_DST is False
-
-INDIA_OPEN  = (9, 15)
-INDIA_CLOSE = (15, 30)
-US_OPEN     = (9, 30)
-US_CLOSE    = (16, 0)
-
-# --- Home screen -----------------------------------------------------------
-HOME = {
-    "auto_select_s": 30,        # countdown before it picks for you
-    "default": "india",         # used when neither market is open
+US = {
+    "url": "https://YOUR-US-APP.azurewebsites.net/livedata_us/",
+    "headers": {},
+    "refresh_s": 30,
+    "mv_limit": 200,
 }
+
+# --- Over-the-air updates --------------------------------------------------
+# The manifest and bundle names are set per device further down: the two
+# machines carry different file sets and must not pull each other's.
+OTA = {
+    "enabled": True,
+    "private": False,
+    "raw_base": "https://raw.githubusercontent.com/mchakradhar/M5/main",
+    "owner": "mchakradhar",
+    "repo": "M5",
+    "branch": "main",
+    "token": None,
+    "check_on_boot": True,
+    "check_interval_min": 15,
+}
+
+# --- Watchdog alarms -------------------------------------------------------
+# Specs: claude/tab5-india-alarm-spec-14-dec-2026.md
+#        claude/tab5-us-alarm-spec-14-dec-2026.md
+# Any key left out falls back to the defaults in app/alarm.py.
+# quiet = codes that show a banner but make no sound.
+# Codes: START STOPPED SIGNALS HALT FEED NOLINK LOGIN KEYS FEEDMODE MAINS
+ALARM_IND = {
+    "enabled": True,
+    "start": "09:17:00",
+    "end": "15:10:00",
+    "sig_max_age": 300,
+    "repeat_after_touch_min": 10,
+    "volume": 100,
+    "quiet": [],
+}
+
+# "auto" = on as soon as /livedata_us/ sends a holiday object (dashboard
+# V6-17 onwards). 09:37 because the F script's first status is about 09:35.
+ALARM_US = {
+    "enabled": "auto",
+    "start": "09:37:00",
+    "end": "15:45:00",
+    "sig_max_age": 420,
+    "repeat_after_touch_min": 10,
+    "volume": 100,
+    "quiet": [],
+}
+
+# --- Market hours ----------------------------------------------------------
+INDIA_TZ_OFFSET = 19800          # India has no daylight saving
+NY_TZ_AUTO_DST = True            # New York works itself out; see app/net.py
+NY_TZ_OFFSET = -18000            # only used when NY_TZ_AUTO_DST is False
+
+INDIA_OPEN = (9, 15)
+INDIA_CLOSE = (15, 30)
+US_OPEN = (9, 30)
+US_CLOSE = (16, 0)
 
 # --- Time sync -------------------------------------------------------------
 NTP_HOST = "pool.ntp.org"
@@ -88,53 +184,42 @@ ALERTS = {
     "beep_volume": 60,
 }
 
-# --- Quiet hours (IST) -----------------------------------------------------
-QUIET_HOURS = {
-    "enabled": True,
-    "bright_from": "08:45",
-    "bright_to": "15:45",
-    "dim_brightness": 25,
-}
+# =============================================================================
+# PER DEVICE -- rarely touched. Each machine reads only its own column.
+# =============================================================================
 
+ROTATION = 1                              # landscape on both
+THEME = "dark"
 
-# --- Watchdog alarms -------------------------------------------------------
-# Sounds when the trading scripts are not running, so a failed morning is
-# noticed in minutes rather than the next day. Specs:
-#   claude/tab5-india-alarm-spec-14-dec-2026.md
-#   claude/tab5-us-alarm-spec-14-dec-2026.md
-#
-# Both blocks are OPTIONAL. Leave them out entirely and the device uses the
-# defaults in app/alarm.py: India on, US off. Name only the keys you want to
-# change.
-#
-# quiet = codes that show a banner but make no sound, e.g.
-#   ["STOPPED", "SIGNALS"] to let only START wake you at night.
-# Codes: START STOPPED SIGNALS HALT FEED NOLINK LOGIN KEYS
+if _TAB5:
+    # --- M5Stack Tab5, 1280x720, mains powered ------------------------------
+    BRIGHTNESS = 130
+    OTA["manifest"] = "manifest.json"
+    OTA["bundle"] = "bundle.json"
 
-ALARM_IND = {
-    "enabled": True,
-    "start": "09:17:00",          # START / STOPPED / FEED from here (IST)
-    "end": "15:10:00",            # nothing after this: the scripts stop 15:12
-    "sig_max_age": 300,
-    "stale_polls": 4,             # polls in a row before STOPPED / SIGNALS
-    "feed_polls": 6,
-    "repeat_after_touch_min": 10, # 0 = do not repeat that day
-    "volume": 100,
-    "quiet": [],
-}
+    HOME = {"auto_select_s": 30, "default": "india"}
 
-# "auto" = switches itself on as soon as /livedata_us/ sends a holiday object,
-# which is dashboard V6-17 onwards. No cable needed: config.py is not shipped
-# over the air, so anything requiring a hand edit here would need one.
-# Set True to force it on, False to force it off.
-ALARM_US = {
-    "enabled": "auto",
-    "start": "09:37:00",          # ET. The F script's first status is ~09:35
-    "end": "15:45:00",
-    "sig_max_age": 420,           # the signal file is rewritten every minute
-    "stale_polls": 4,
-    "feed_polls": 6,
-    "repeat_after_touch_min": 10,
-    "volume": 100,
-    "quiet": [],
-}
+    QUIET_HOURS = {
+        "enabled": True,
+        "bright_from": "08:45",
+        "bright_to": "15:45",
+        "dim_brightness": 25,
+    }
+
+else:
+    # --- M5Stack CoreS3 Lite, 320x240, battery module -----------------------
+    # The status board. Mains loss is an alarm here: when the power goes the
+    # Tab5 dies silently and its watchdog with it, while this one keeps
+    # running on the 1500 mAh module and can say so.
+    BRIGHTNESS = 120
+    OTA["manifest"] = "manifest_cores3.json"
+    OTA["bundle"] = "bundle_cores3.json"
+
+    HOME = {"auto_select_s": 0, "default": "india"}   # no chooser on this one
+
+    QUIET_HOURS = {"enabled": False}      # it is a status light; keep it lit
+
+    STATUS = {
+        "mains_alarm": True,
+        "low_battery_pct": 20,
+    }

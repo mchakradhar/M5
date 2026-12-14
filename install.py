@@ -42,11 +42,14 @@ CORE = ["main.py", "ota.py", "wifi_setup.py"]
 # `config` is the name on THIS machine, so a Tab5 and a CoreS3 can share one
 # folder. On the device it is always installed as config.py -- each device
 # only ever holds its own, and every module imports plain `config`.
+# One config.py serves both machines: it carries the shared Wi-Fi and URLs
+# once and a per-device block, and works out which it is from id.py. The
+# installer writes id.py, so there is nothing to edit by hand.
 DEVICES = {
     "tab5":   {"manifest": "manifest.json",
-               "main": "main.py",         "config": "config.py"},
+               "main": "main.py",        "id": "TAB5"},
     "cores3": {"manifest": "manifest_cores3.json",
-               "main": "main_cores3.py",  "config": "configM5S3.py"},
+               "main": "main_cores3.py", "id": "CORES3"},
 }
 
 
@@ -87,19 +90,17 @@ def main():
     port = sys.argv[1]
     device = pick_device(sys.argv)
     spec = DEVICES[device]
-    print("device: %s   main <- %s   config <- %s"
-          % (device, spec["main"], spec["config"]))
+    print("device: %s   main <- %s   id.py DEVICE=%s"
+          % (device, spec["main"], spec["id"]))
     boot_only = "--main" in sys.argv
     wipe = "--wipe" in sys.argv
     clean = "--clean" in sys.argv or wipe
 
-    cfg = spec["config"]
-    if not os.path.exists(os.path.join(ROOT, cfg)):
-        example = ("config.example.py" if device == "tab5"
-                   else "configM5S3.example.py")
-        print("%s is missing." % cfg)
-        print("Copy %s to %s and fill in your Wi-Fi," % (example, cfg))
-        print("repo URL and dashboard URLs first.")
+    if not os.path.exists(os.path.join(ROOT, "config.py")):
+        print("config.py is missing.")
+        print("Copy config.example.py to config.py and fill in your Wi-Fi,")
+        print("repo URL and dashboard URLs first. The same file serves both")
+        print("devices.")
         return 1
 
     print("installing to %s" % port)
@@ -130,13 +131,22 @@ def main():
         print("FAILED on %s" % spec["main"])
         return 1
 
-    for f in ["ota.py", "wifi_setup.py"]:
+    for f in ["ota.py", "wifi_setup.py", "config.py"]:
         if mp(port, "fs", "cp", f, ":" + f) != 0:
             print("FAILED on %s" % f)
             return 1
 
-    if mp(port, "fs", "cp", cfg, ":config.py") != 0:
-        print("FAILED on %s" % cfg)
+    # id.py is what config.py reads to know which machine it is on. Written
+    # here rather than kept in the repo: it is the one genuinely per-device
+    # file, and hand-editing it is exactly the step worth removing.
+    idp = os.path.join(ROOT, "_id_tmp.py")
+    with open(idp, "w") as f:
+        f.write("# written by install.py -- not shipped over the air\n")
+        f.write("DEVICE = %r\n" % spec["id"])
+    rc = mp(port, "fs", "cp", "_id_tmp.py", ":id.py")
+    os.remove(idp)
+    if rc != 0:
+        print("FAILED on id.py")
         return 1
 
     for f in APP:
