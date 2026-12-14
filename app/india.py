@@ -12,6 +12,7 @@ import M5
 import time
 
 from app import ui
+from app import net
 from app import updater
 from app import watch
 
@@ -497,6 +498,10 @@ def draw_totals(t, y):
 _pub_alert = ""
 
 
+def _touch_seconds():
+    return (getattr(config, "DISPLAY", {}) or {}).get("touch_seconds", 20)
+
+
 def draw_footer(stamp, fails, err):
     C = ui.C
     pad, y = 12, ui.H - 20
@@ -555,18 +560,40 @@ def render(d, stamp, fails, err):
         ui.end()
 
 
-def apply_quiet_hours(d):
+def apply_quiet_hours(d=None):
+    """Dim outside market hours.
+
+    Worked out from the device's own clock in India time -- NOT from the feed
+    being displayed. Reading current_time_str meant the US screen compared an
+    Eastern clock against India's bright window, so at 16:20 ET it decided it
+    was out of hours and dropped the backlight to a quarter. That was the
+    screen looking too dim."""
     global _dimmed
-    q = getattr(config, "QUIET_HOURS", {})
-    if not q.get("enabled") or not d:
+    q = getattr(config, "QUIET_HOURS", {}) or {}
+    if not q.get("enabled"):
+        ui.level(False)
         return
-    ts = str(d.get("current_time_str", ""))
-    if len(ts) < 16:
+    try:
+        now = net.hhmmss(net.local_tuple(
+            getattr(config, "INDIA_TZ_OFFSET", 19800)))[:5]
+    except Exception:
         return
-    bright = q["bright_from"] <= ts[11:16] <= q["bright_to"]
+    bright = q.get("bright_from", "08:45") <= now <= q.get("bright_to", "15:45")
     if bright != _dimmed:
         _dimmed = bright
-        ui.brightness(config.BRIGHTNESS if bright else q.get("dim_brightness", 25))
+    ui.level(not bright)
+
+
+def dimmed_now():
+    q = getattr(config, "QUIET_HOURS", {}) or {}
+    if not q.get("enabled"):
+        return False
+    try:
+        now = net.hhmmss(net.local_tuple(
+            getattr(config, "INDIA_TZ_OFFSET", 19800)))[:5]
+    except Exception:
+        return False
+    return not (q.get("bright_from", "08:45") <= now <= q.get("bright_to", "15:45"))
 
 
 def signal_key(d):
@@ -597,6 +624,7 @@ def run(cfg=None, market="india"):
         M5.update()
         tap = touch.poll()
         if tap:
+            ui.wake(_touch_seconds())         # any touch -> full brightness
             if watch.touched(tap):            # swallowed by the alarm banner
                 forced = True
             elif ui.hit(tap, 0, 0, ui.W, 58):  # header -> home
@@ -612,6 +640,7 @@ def run(cfg=None, market="india"):
             forced = True
 
         watch.sound(config)
+        ui.tick_brightness(dimmed_now())
 
         d = watch.data(market)
         fails, err = watch.failure(market)

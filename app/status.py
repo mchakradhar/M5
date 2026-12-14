@@ -305,7 +305,11 @@ def run(settle_ms=20000, on_settled=None):
     global _dev
     ui.boot(getattr(config, "THEME", "dark"))
     ui.probe()
-    ui.brightness(getattr(config, "BRIGHTNESS", 120))
+    _d = getattr(config, "DISPLAY", {}) or {}
+    ui.set_levels(rest=_d.get("brightness", getattr(config, "BRIGHTNESS", 180)),
+                  dim=_d.get("dim_brightness", 60),
+                  boost=_d.get("touch_brightness", 255))
+    ui.level(False)
 
     net.ntp_sync(getattr(config, "NTP_HOST", "pool.ntp.org"), force=True)
     watch.start(config)
@@ -328,6 +332,7 @@ def run(settle_ms=20000, on_settled=None):
 
         tap = touch.poll()
         if tap:
+            ui.wake((getattr(config, "DISPLAY", {}) or {}).get("touch_seconds", 20))
             if watch.touched(tap) or alarm.handle_touch([_dev], tap,
                                                         time.ticks_ms()):
                 forced = True
@@ -346,6 +351,7 @@ def run(settle_ms=20000, on_settled=None):
 
         dogs_ = watch.dogs() + [_dev]
         alarm.tick_sound(dogs_, time.ticks_ms(), config)
+        ui.tick_brightness(False)
 
         if not settled and time.ticks_diff(time.ticks_ms(), started) > settle_ms:
             settled = True

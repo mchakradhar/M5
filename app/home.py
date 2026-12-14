@@ -124,6 +124,7 @@ def choose():
         # both endpoints keep being polled while the chooser is up
         watch.tick(config)
         watch.sound(config)
+        ui.tick_brightness(False)
 
         if remaining != last_drawn:
             try:
@@ -144,6 +145,8 @@ def choose():
             return choice
 
         tap = touch.poll()
+        if tap:
+            ui.wake((getattr(config, "DISPLAY", {}) or {}).get("touch_seconds", 20))
         if tap and watch.touched(tap):
             last_drawn = -1               # banner consumed it; redraw
             tap = None
@@ -167,11 +170,23 @@ def choose():
         time.sleep_ms(50)
 
 
+def _apply_display_settings():
+    """One place that reads the DISPLAY block, with the old BRIGHTNESS key
+    still honoured so an un-updated config.py keeps working."""
+    d = getattr(config, "DISPLAY", {}) or {}
+    rest = d.get("brightness", getattr(config, "BRIGHTNESS", 180))
+    q = getattr(config, "QUIET_HOURS", {}) or {}
+    ui.set_levels(rest=rest,
+                  dim=d.get("dim_brightness", q.get("dim_brightness", 60)),
+                  boost=d.get("touch_brightness", 255))
+    ui.level(False)
+
+
 def run(settle_ms=20000, on_settled=None):
     """Entry point called by boot.py."""
     ui.boot(getattr(config, "THEME", "dark"))
     ui.probe()
-    ui.brightness(getattr(config, "BRIGHTNESS", 130))
+    _apply_display_settings()
 
     net.ntp_sync(getattr(config, "NTP_HOST", "pool.ntp.org"), force=True)
     watch.start(config)

@@ -1,5 +1,5 @@
 {
-  "built": "2026-12-13 23:19:29",
+  "built": "2026-12-14 00:28:20",
   "device": "cores3",
   "files": {
     "app/__init__.py": {
@@ -7,8 +7,8 @@
       "size": 0
     },
     "app/alarm.py": {
-      "sha256": "e82887cf338d65030be00840275ace446466f3cabee9708fbe715561c8a175e4",
-      "size": 16875
+      "sha256": "cfe1c565626b02770dd1aced63756de2240ed10e5bf03004a2cc655e6bbb32d6",
+      "size": 16888
     },
     "app/book.py": {
       "sha256": "22387c2695bd102d21d06d8ec1fc9690d6ff32bd68f3c428582584e003c0a339",
@@ -19,12 +19,12 @@
       "size": 4314
     },
     "app/status.py": {
-      "sha256": "869daa52ff831d54da355e6450120b6f201bfed7c5ea8d1909ec9cc3f9c6c139",
-      "size": 10687
+      "sha256": "6be38c46c7789876ebac8032a8dc8b54dc4c1ee2f51d9055b3dec295a4145dfd",
+      "size": 11008
     },
     "app/ui.py": {
-      "sha256": "47f2f1d724fe46502c842623cdd78329dcf638a17cbd6d5f3367642cd82f50af",
-      "size": 6841
+      "sha256": "8a3388a9150585fd443339d9bb80ac699d507c378a8a83891fc0de51a90c4613",
+      "size": 8426
     },
     "app/updater.py": {
       "sha256": "645c1e9726a5704e37db0be91c2fc2960433907d85d41e221e5e655474e274b0",
@@ -43,5 +43,5 @@
       "size": 10799
     }
   },
-  "version": "2026.12.13.2319"
+  "version": "2026.12.14.0028"
 }

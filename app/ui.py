@@ -9,6 +9,7 @@
 # =============================================================================
 
 import M5
+import time
 
 try:
     from M5 import Widgets
@@ -220,11 +221,65 @@ def end():
         pass
 
 
+# --- backlight ---------------------------------------------------------------
+#
+# Three levels: the resting one, a dimmed one for quiet hours, and full while
+# someone is actually looking. A touch, or an alarm, lifts it to full for a
+# while and then it settles back.
+_rest = 130
+_dim = 60
+_boost = 255
+_boost_until = 0
+_applied = None
+
+
 def brightness(v):
+    """Set the panel directly. Prefer level()/wake() so the boost is tracked."""
+    global _applied
+    v = max(0, min(255, int(v)))
+    if v == _applied:
+        return
+    _applied = v
     try:
-        M5.Lcd.setBrightness(int(v))
+        M5.Lcd.setBrightness(v)
     except Exception:
         pass
+
+
+def set_levels(rest=None, dim=None, boost=None):
+    global _rest, _dim, _boost
+    if rest is not None:
+        _rest = max(1, min(255, int(rest)))
+    if dim is not None:
+        _dim = max(1, min(255, int(dim)))
+    if boost is not None:
+        _boost = max(1, min(255, int(boost)))
+
+
+def levels():
+    return _rest, _dim, _boost
+
+
+def wake(seconds=20):
+    """Full brightness for a while -- a touch, or an alarm."""
+    global _boost_until
+    _boost_until = time.ticks_add(time.ticks_ms(), int(seconds) * 1000)
+    brightness(_boost)
+
+
+def level(dimmed=False):
+    """Settle to the resting or dimmed level, unless a boost is running."""
+    if _boost_until and time.ticks_diff(_boost_until, time.ticks_ms()) > 0:
+        return
+    brightness(_dim if dimmed else _rest)
+
+
+def tick_brightness(dimmed=False):
+    """Call once a loop: drops back when the boost expires."""
+    global _boost_until
+    if _boost_until and time.ticks_diff(_boost_until, time.ticks_ms()) <= 0:
+        _boost_until = 0
+        brightness(_dim if dimmed else _rest)
 
 
 def beep(freq=2000, ms=90, vol=60):

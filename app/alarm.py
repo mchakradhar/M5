@@ -419,7 +419,7 @@ def tick_sound(dogs, now_ms, config):
             vol = int(d.cfg.get("volume", 100) * 255 / 100)
             # wake a dimmed screen: an alarm nobody can read is half an alarm
             try:
-                ui.brightness(getattr(config, "BRIGHTNESS", 130))
+                ui.wake(60)        # an alarm nobody can read is half an alarm
             except Exception:
                 pass
             if d.cfg.get("tone") == "us":

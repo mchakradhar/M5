@@ -188,22 +188,41 @@ ALERTS = {
 # PER DEVICE -- rarely touched. Each machine reads only its own column.
 # =============================================================================
 
-ROTATION = 1                              # landscape on both
 THEME = "dark"
+
+# --- Screen ---------------------------------------------------------------
+# ROTATION: 0 and 2 are portrait, 1 and 3 landscape. Going from 1 to 0 turns
+# the picture a quarter turn one way, 1 to 3 the other -- if 0 comes out
+# upside down for how the device sits, use 2 (and 3 in place of 1).
+#
+# Brightness is 0-255.
+#   brightness        the resting level
+#   touch_brightness  while you are actually looking; any touch lifts it here,
+#                     and an alarm does too
+#   touch_seconds     how long it stays up before settling back
+#   dim_brightness    during quiet hours (see QUIET_HOURS below)
+DISPLAY = {
+    "brightness": 200,
+    "touch_brightness": 255,
+    "touch_seconds": 20,
+    "dim_brightness": 60,
+}
 
 if _TAB5:
     # --- M5Stack Tab5, 1280x720, mains powered ------------------------------
-    BRIGHTNESS = 130
+    ROTATION = 1                 # landscape
+    BRIGHTNESS = DISPLAY["brightness"]
     OTA["manifest"] = "manifest.json"
     OTA["bundle"] = "bundle.json"
 
     HOME = {"auto_select_s": 30, "default": "india"}
 
+    # India time, from the device's own clock. Set enabled False to hold one
+    # brightness all day.
     QUIET_HOURS = {
         "enabled": True,
         "bright_from": "08:45",
         "bright_to": "15:45",
-        "dim_brightness": 25,
     }
 
 else:
@@ -211,7 +230,8 @@ else:
     # The status board. Mains loss is an alarm here: when the power goes the
     # Tab5 dies silently and its watchdog with it, while this one keeps
     # running on the 1500 mAh module and can say so.
-    BRIGHTNESS = 120
+    ROTATION = 0                 # a quarter turn; try 2 if it lands inverted
+    BRIGHTNESS = DISPLAY["brightness"]
     OTA["manifest"] = "manifest_cores3.json"
     OTA["bundle"] = "bundle_cores3.json"
 
