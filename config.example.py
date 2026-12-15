@@ -148,7 +148,15 @@ ALARM_IND = {
     "sig_max_age": 300,
     "repeat_after_touch_min": 10,
     "volume": 100,
-    "quiet": [],
+    "quiet": [],                 # whole rule types to ignore, e.g. ["HALT"]
+    # Accounts the watchdog ignores, by the name the dashboard shows. They
+    # still appear on screen with all their data and a MUTED chip -- this
+    # only stops them raising alarms. For a script deliberately switched
+    # off, so it does not cry NOT STARTED every morning.
+    "mute_accounts": [],         # e.g. ["lakshmi (dhan)"]
+    # raise NOLINK while this market is out of hours? Default: log it, do
+    # not sound it -- there is nothing to do about it before the open.
+    "nolink_when_closed": False,
 }
 
 # "auto" = on as soon as /livedata_us/ sends a holiday object (dashboard

@@ -418,6 +418,10 @@ def draw_card_row(a, x, y, w, h, ok, halted):
         ui.text_right(st, rx, fy, scol, C["panel"])
         rx -= ui.tw(st) + 6
 
+    if muted(a):
+        ui.text_right("MUTE", rx, fy, C["deesc"], C["panel"])
+        rx -= ui.tw("MUTE") + 6
+
     ui.font(12)
     nx = x + 29
     ui.text(ui.clip(a.get("name", "?"), max(10, rx - nx)), nx,
@@ -516,6 +520,12 @@ def draw_card(a, x, y, w, h):
     ui.rrect_line(x + 10, cy, cw, 22, 4, scol)
     ui.text(st, x + 19, cy + 4, scol, C["panel"])
     cx = x + 10 + cw + 8
+
+    if muted(a):
+        mw = ui.tw("MUTED") + 18
+        ui.rrect_line(cx, cy, mw, 22, 4, C["deesc"])
+        ui.text("MUTED", cx + 9, cy + 4, C["deesc"], C["panel"])
+        cx += mw + 8
 
     if a.get("tsl"):
         fl = a.get("flags") or {}
@@ -818,6 +828,20 @@ def signal_key(d):
 
 # -----------------------------------------------------------------------------
 _switch_since = None
+_MUTED = set()
+
+
+def muted(a):
+    """Is this account muted in the alarm config?
+
+    Shown on screen deliberately: an account quietly excluded from the
+    watchdog is one you stop thinking about, and then stop noticing when it
+    never comes back."""
+    try:
+        from app import alarm
+        return alarm._norm(a.get("name", "")) in _MUTED
+    except Exception:
+        return False
 
 
 def _should_hand_over(market):
@@ -870,8 +894,18 @@ def home_manual_hold():
 def run(cfg=None, market="india"):
     """Renders one market. Fetching for BOTH markets happens in app.watch, so
     the watchdog keeps running whichever screen is in front."""
-    global _last_sig_key
+    global _last_sig_key, _MUTED
     cfg = cfg or config.INDIA
+    try:
+        from app import alarm
+        _MUTED = alarm.muted_names(alarm.cfg_for(market, config))
+        if _MUTED:
+            print("[alarm] muted on %s: %s" % (market, ", ".join(sorted(_MUTED))))
+            from app import alog
+            alog.event("muted", market=market, names=sorted(_MUTED),
+                       note="excluded from the watchdog; still shown on screen")
+    except Exception:
+        _MUTED = set()
     touch = ui.Touch()
     ui.fill_screen(ui.C["bg"])
     ui.splash(TITLE, ui.C["muted"], "loading...")

@@ -44,6 +44,10 @@ DEFAULTS_IND = {
     # nothing to do about it until the open, and an alarm that
     # cries wolf out of hours stops being believed.
     "nolink_when_closed": False,
+    # accounts the watchdog ignores entirely, by name. They still
+    # appear on screen with all their data -- this only stops them
+    # raising alarms. For a script deliberately switched off.
+    "mute_accounts": [],
 }
 
 DEFAULTS_US = {
@@ -80,6 +84,10 @@ DEFAULTS_US = {
     # nothing to do about it until the open, and an alarm that
     # cries wolf out of hours stops being believed.
     "nolink_when_closed": False,
+    # accounts the watchdog ignores entirely, by name. They still
+    # appear on screen with all their data -- this only stops them
+    # raising alarms. For a script deliberately switched off.
+    "mute_accounts": [],
 }
 
 LEVELS = {
@@ -113,6 +121,20 @@ def cfg_for(market, config):
 # -----------------------------------------------------------------------------
 # pure evaluation -- no device, no state
 # -----------------------------------------------------------------------------
+def _norm(name):
+    return " ".join(str(name).lower().split())
+
+
+def muted_names(cfg):
+    """The configured mute list, normalised. Exposed so a screen can mark
+    those accounts: a mute you cannot see is a mute you forget about."""
+    return set(_norm(n) for n in (cfg.get("mute_accounts") or ()))
+
+
+def is_muted(name, cfg):
+    return _norm(name) in muted_names(cfg)
+
+
 def _hms(data):
     """HH:MM:SS from the server's clock, or None."""
     s = str((data or {}).get("current_time_str", ""))
@@ -223,12 +245,16 @@ def evaluate(data, cfg):
     in_login = _within(hms, cfg.get("login_warn_from"), cfg.get("login_warn_to"))
 
     accounts = _accounts(data)
+    muted = muted_names(cfg)
 
     # ---- per account
     for a in accounts:
         if not isinstance(a, dict):
             continue
         name = str(a.get("name", "?"))
+
+        if _norm(name) in muted:
+            continue          # deliberately switched off; still on screen
 
         # FEED covers anything that could not be built, account or whole broker
         if not a.get("ok", False):

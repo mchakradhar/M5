@@ -1,5 +1,5 @@
 {
-  "built": "2026-12-14 16:37:11",
+  "built": "2026-12-15 04:36:57",
   "device": "cores3",
   "files": {
     "app/__init__.py": {
@@ -7,8 +7,8 @@
       "size": 0
     },
     "app/alarm.py": {
-      "sha256": "779b21317e33471be5e07e0c933c647d106b65b43819edd4d186f51c75d1efdd",
-      "size": 24543
+      "sha256": "97bd6a14562df76ebe11956422affe1eae261d5821bbe19a9c81c3c95433b7e3",
+      "size": 25495
     },
     "app/alog.py": {
       "sha256": "c152223bad90752f7e93b52a59cbc7c171083b965d7b5a2af8ea123e3527bd28",
@@ -47,5 +47,5 @@
       "size": 10799
     }
   },
-  "version": "2026.12.14.1637"
+  "version": "2026.12.15.0436"
 }

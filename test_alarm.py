@@ -522,3 +522,77 @@ print("  ok   holiday, in hours, link down -> silent")
 nol += 1
 
 print("all %d NOLINK gate checks pass" % nol)
+
+# =============================================================================
+# mute_accounts -- a script switched off on purpose must not alarm, but must
+# still be visible. Nothing here should affect any OTHER account.
+# =============================================================================
+print("\n=== mute_accounts ===")
+
+MUTE_DATA = {
+    "current_time_str": "2026-12-14 10:30:00",
+    "sig_age": 1, "algo_age": 1, "sig_ok": True, "algo_ok": True,
+    "holiday": {"closed": False},
+    "accounts": [
+        {"name": "lakshmi (dhan)", "ok": True, "start_ok": False,
+         "token_ok": True, "trade_age": 5, "state": "FLAT SIZING"},
+        {"name": "chakri (dhan)", "ok": True, "start_ok": False,
+         "token_ok": True, "trade_age": 5, "state": "FLAT SIZING"},
+    ],
+}
+
+mut = 0
+cfg = dict(ns["DEFAULTS_IND"])
+hits = ns["evaluate"](MUTE_DATA, cfg)
+assert sorted(hits.get("START", [])) == ["chakri (dhan)", "lakshmi (dhan)"], hits
+print("  ok   unmuted: both accounts raise START")
+mut += 1
+
+cfg = dict(ns["DEFAULTS_IND"], mute_accounts=["lakshmi (dhan)"])
+hits = ns["evaluate"](MUTE_DATA, cfg)
+assert hits.get("START") == ["chakri (dhan)"], hits
+print("  ok   muted lakshmi (dhan): only chakri raises START")
+mut += 1
+
+# a muted account that is wholly broken must not raise FEED either
+broken = {"name": "lakshmi (dhan)", "ok": False, "error": "token expired"}
+d2 = dict(MUTE_DATA, accounts=[broken, MUTE_DATA["accounts"][1]])
+hits = ns["evaluate"](d2, cfg)
+assert "lakshmi (dhan)" not in hits.get("FEED", []), hits
+assert hits.get("START") == ["chakri (dhan)"], hits
+print("  ok   muted account not ok -> no FEED either")
+mut += 1
+
+# HALT too
+halted = dict(MUTE_DATA["accounts"][0], halted=True, start_ok=True)
+d3 = dict(MUTE_DATA, accounts=[halted])
+hits = ns["evaluate"](d3, dict(cfg, halt_start="09:17:00", halt_end="15:10:00"))
+assert not hits.get("HALT"), hits
+print("  ok   muted account halted -> no HALT")
+mut += 1
+
+# matching ignores case and extra spaces, since the name is typed by hand
+for spelling in ("Lakshmi (Dhan)", "  lakshmi   (dhan) ", "LAKSHMI (DHAN)"):
+    c = dict(ns["DEFAULTS_IND"], mute_accounts=[spelling])
+    hits = ns["evaluate"](MUTE_DATA, c)
+    assert hits.get("START") == ["chakri (dhan)"], (spelling, hits)
+print("  ok   name matching tolerates case and spacing")
+mut += 1
+
+# a near-miss must NOT silently mute the wrong account
+c = dict(ns["DEFAULTS_IND"], mute_accounts=["lakshmi"])
+hits = ns["evaluate"](MUTE_DATA, c)
+assert sorted(hits.get("START", [])) == ["chakri (dhan)", "lakshmi (dhan)"], \
+    "a partial name should not mute: %s" % hits
+print("  ok   partial name 'lakshmi' mutes nothing (exact names only)")
+mut += 1
+
+# market-wide rules still fire while an account is muted
+d4 = dict(MUTE_DATA, sig_age=9999, accounts=[MUTE_DATA["accounts"][0]])
+hits = ns["evaluate"](d4, dict(cfg, signals_start="09:17:00",
+                               signals_end="15:10:00"))
+assert "SIGNALS" in hits, "muting an account must not mute the market: %s" % hits
+print("  ok   SIGNALS still fires with every account muted")
+mut += 1
+
+print("all %d mute checks pass" % mut)
