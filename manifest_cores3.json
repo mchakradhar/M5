@@ -1,5 +1,5 @@
 {
-  "built": "2026-12-15 04:43:14",
+  "built": "2026-12-15 05:05:51",
   "device": "cores3",
   "files": {
     "app/__init__.py": {
@@ -26,13 +26,17 @@
       "sha256": "8391a1d1a4e811d3236ca479f058cc911a2fab9dc7ec27eb812654d5da8c056c",
       "size": 5976
     },
+    "app/settings.py": {
+      "sha256": "8ed7f873d03311f4297c2dc1faaaa39f61b68f5ff8be6e91b912aa682e7033f8",
+      "size": 7930
+    },
     "app/status.py": {
-      "sha256": "d64121ec6a39c56e9d81a9614f7bce79fec316f944eece6385d816f468fad2f1",
-      "size": 12749
+      "sha256": "c6f730b30996e5712d2c9d722b0091bfff7b44e9d36362849834018e81a48abc",
+      "size": 12935
     },
     "app/ui.py": {
-      "sha256": "78657ae1a2ccc7c0d6d39308a3ffd563963b243b100fa9b3a003f98361afdc5f",
-      "size": 15407
+      "sha256": "3a8d443bc9592053f12e9ef6da08915851ca3310c866f64c788a4831ea096b51",
+      "size": 15772
     },
     "app/updater.py": {
       "sha256": "645c1e9726a5704e37db0be91c2fc2960433907d85d41e221e5e655474e274b0",
@@ -51,5 +55,5 @@
       "size": 10799
     }
   },
-  "version": "2026.12.15.0443"
+  "version": "2026.12.15.0505"
 }

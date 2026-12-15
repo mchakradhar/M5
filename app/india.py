@@ -742,12 +742,21 @@ def draw_footer(stamp, fails, err):
         ui.text("PUBLISHER: " + ui.clip(_pub_alert, 420), pad, y + 3,
                 C["deesc"], C["bg"])
     else:
+        quiet = False
+        try:
+            from app import settings
+            quiet = not settings.sound_on()
+        except Exception:
+            pass
         if sm:
             ui.text("%s  |  %s" % (stamp, ver), pad, y + 1,
                     C["faint"], C["bg"])
         else:
             ui.text("updated %s   |   build %s   |   tap header for home"
                     % (stamp, ver), pad, y + 3, C["faint"], C["bg"])
+        if quiet:
+            ui.text_right("SOUND OFF", ui.W - pad - (46 if sm else 120),
+                          y + (1 if sm else 3), C["alert"], C["bg"])
         if ota_err:
             ui.text_right("OTA: " + ui.clip(ota_err, ui.W * 0.4),
                           ui.W - pad - (40 if sm else 120), y + (2 if sm else 3),
@@ -1007,8 +1016,20 @@ def run(cfg=None, market="india"):
             ui.wake(_touch_seconds())         # any touch -> full brightness
             if watch.touched(tap):            # swallowed by the alarm banner
                 forced = True
-            elif ui.hit(tap, 0, 0, ui.W, 58):  # header -> home
-                return "home"
+            elif ui.hit(tap, 0, 0, ui.W, 24 if small() else 58):
+                return "home"             # header -> home
+            elif ui.hit(tap, 0, ui.H - (18 if small() else 26),
+                        ui.W, 18 if small() else 26):
+                # the footer opens settings. The CoreS3 has no chooser, so
+                # without this there is no way to reach them on that device.
+                try:
+                    from app import settings
+                    settings.interactive()
+                except Exception as e:
+                    ui.splash("settings failed", ui.C["alert"], str(e)[:60])
+                    time.sleep(2)
+                refresh_mutes(market)
+                forced = True
             else:
                 hit = None
                 for cx, cy, cw, ch, acc in _card_rects:

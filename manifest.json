@@ -1,5 +1,5 @@
 {
-  "built": "2026-12-15 04:43:14",
+  "built": "2026-12-15 05:05:51",
   "device": "tab5",
   "files": {
     "app/__init__.py": {
@@ -19,12 +19,12 @@
       "size": 3116
     },
     "app/home.py": {
-      "sha256": "47cb5c9ad170c9b28085cd1261ab39b453f695b3feb7b1a16f80dcd3c983b4f6",
-      "size": 11696
+      "sha256": "456170225a1f5a4e595d49260110cbd26a481aafd74c477ebfc68090cb673d88",
+      "size": 12660
     },
     "app/india.py": {
-      "sha256": "67cf0c96fc271efe177e7a6abf217b674c45fa0cbcbf29d4e01d3b31d1fd6875",
-      "size": 35878
+      "sha256": "8bf4e6a73c212555b488bfea8f7b9078d32ca6af8d9bccfcdee22863bc06eb61",
+      "size": 36824
     },
     "app/mute.py": {
       "sha256": "358a50ccee236c86b017cac4368b934dbe7424e05c7b0a4c997522b37dbc6d3f",
@@ -34,9 +34,13 @@
       "sha256": "8391a1d1a4e811d3236ca479f058cc911a2fab9dc7ec27eb812654d5da8c056c",
       "size": 5976
     },
+    "app/settings.py": {
+      "sha256": "8ed7f873d03311f4297c2dc1faaaa39f61b68f5ff8be6e91b912aa682e7033f8",
+      "size": 7930
+    },
     "app/ui.py": {
-      "sha256": "78657ae1a2ccc7c0d6d39308a3ffd563963b243b100fa9b3a003f98361afdc5f",
-      "size": 15407
+      "sha256": "3a8d443bc9592053f12e9ef6da08915851ca3310c866f64c788a4831ea096b51",
+      "size": 15772
     },
     "app/updater.py": {
       "sha256": "645c1e9726a5704e37db0be91c2fc2960433907d85d41e221e5e655474e274b0",
@@ -59,5 +63,5 @@
       "size": 10799
     }
   },
-  "version": "2026.12.15.0443"
+  "version": "2026.12.15.0505"
 }

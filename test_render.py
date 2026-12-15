@@ -422,4 +422,45 @@ for W, H, label in ((320, 240, "CoreS3"), (1280, 720, "Tab5")):
     print("  %-8s dialog %dx%d at (%d,%d), buttons %dx%d"
           % (label, w, h, x, y, yes[2], yes[3]))
 
-print("\nchooser, splash, banner and mute dialog verified at every size")
+# =========================================================================
+# the settings screen has to fit, with hittable rows
+# =========================================================================
+print("\nsettings screen")
+SET = io.open(os.path.join(ROOT, 'app', 'settings.py'), encoding='utf-8').read()
+SET = re.sub(r'^(import M5|from app import ui)$', '', SET, flags=re.M)
+
+for W, H, label in ((320, 240, "CoreS3"), (1280, 720, "Tab5"), (240, 320, "portrait")):
+    FakeUI.W, FakeUI.H = W, H
+    sns = {'ui': FakeUI(), 'time': __import__('time'), 'os': os,
+           'M5': types.SimpleNamespace()}
+    exec(compile(SET, 'settings', 'exec'), sns)
+    sns['_load'] = lambda: dict(sns['DEFAULTS'])
+    sns['get'] = lambda k: sns['DEFAULTS'].get(k)
+    sns['sound_on'] = lambda: True
+    painted.clear()
+    boxes = sns['_draw']()
+    out = [p for p in painted
+           if p[1] < -1 or p[2] < -1
+           or p[1] + p[3] > W + 1 or p[2] + p[4] > H + 1]
+    assert not out, "%s: settings drawn off-screen: %s" % (label, out[:2])
+    assert len(boxes) == 5, "%s: expected 5 rows, got %d" % (label, len(boxes))
+    prev = None
+    for key, x, y, w, h in boxes:
+        assert h >= 22, "%s: row '%s' is %dpx, too small to hit" % (label, key, h)
+        assert y + h <= H, "%s: row '%s' runs off the bottom" % (label, key)
+        if prev is not None:
+            assert y >= prev, "%s: rows overlap at '%s'" % (label, key)
+        prev = y + h
+    print("  %-8s 5 rows of %dpx, last ends at %d of %d"
+          % (label, boxes[0][4], prev, H))
+
+# and with sound off, which adds a warning to the header
+FakeUI.W, FakeUI.H = 320, 240
+sns['sound_on'] = lambda: False
+painted.clear()
+sns['_draw']()
+out = [p for p in painted if p[1] + p[3] > 320 + 1 or p[2] + p[4] > 240 + 1]
+assert not out, "sound-off header overflows: %s" % out[:2]
+print("  sound off: the warning fits too")
+
+print("\nchooser, splash, banner, mute dialog and settings verified")

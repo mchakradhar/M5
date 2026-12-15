@@ -116,6 +116,9 @@ def _geom():
     # fixed 200x70 that covered most of a small display
     g["corner_w"] = min(W // 3, 200)
     g["corner_h"] = min(max(H // 6, 26), 70)
+    # settings sits between the two corners, on the same row
+    g["mid_w"] = min(W // 3, 240)
+    g["mid_x"] = (W - g["mid_w"]) // 2
     return g
 
 
@@ -182,16 +185,26 @@ def _draw_static(choice, reason, clock_txt, g=None):
     # on a small screen the corners are labelled instead of explained: the
     # label is the target, which is clearer than a sentence that does not fit
     ui.font(g["f_hint"])
+    quiet = False
+    try:
+        from app import settings
+        quiet = not settings.sound_on()
+    except Exception:
+        pass
+    mid = "SOUND OFF" if quiet else "Settings"
+    mcol = C["alert"] if quiet else C["faint"]
     if sm:
         ui.text("Wi-Fi", g["pad"], g["hint_y"], C["faint"], C["bg"])
-        ui.text_center("tap to choose", ui.W // 2, g["hint_y"],
-                       C["faint"], C["bg"])
+        ui.text_center(mid, ui.W // 2, g["hint_y"], mcol, C["bg"])
         ui.text_right("reboot", ui.W - g["pad"], g["hint_y"],
                       C["faint"], C["bg"])
     else:
-        ui.text_center("tap a panel to choose   |   bottom-left for Wi-Fi"
-                       "   |   bottom-right to reboot",
-                       ui.W // 2, g["hint_y"], C["faint"], C["bg"])
+        ui.text("bottom-left for Wi-Fi", g["pad"], g["hint_y"],
+                C["faint"], C["bg"])
+        ui.text_center(mid if quiet else "Settings", ui.W // 2, g["hint_y"],
+                       mcol, C["bg"])
+        ui.text_right("bottom-right to reboot", ui.W - g["pad"],
+                      g["hint_y"], C["faint"], C["bg"])
     ui.end()
 
 
@@ -273,6 +286,18 @@ def choose():
                     time.sleep(2)
                 last_drawn = -1
                 started = time.ticks_ms()
+            if ui.hit(tap, g["mid_x"], ui.H - g["corner_h"],
+                      g["mid_w"], g["corner_h"]):
+                try:
+                    from app import settings
+                    settings.interactive()
+                except Exception as e:
+                    ui.splash("settings failed", ui.C["alert"], str(e)[:60])
+                    time.sleep(2)
+                last_drawn = -1
+                last_static = None
+                started = time.ticks_ms()
+                continue
             if ui.hit(tap, ui.W - g["corner_w"], ui.H - g["corner_h"],
                        g["corner_w"], g["corner_h"]):
                 machine.reset()

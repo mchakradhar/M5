@@ -252,6 +252,12 @@ def draw_foot(y, d_ind, d_us):
     except Exception:
         pass
     ui.text("  |  ".join(bits), 6, y, C["faint"], C["bg"])
+    try:
+        from app import settings
+        if not settings.sound_on():
+            ui.text_right("SOUND OFF", ui.W - 6, y, C["alert"], C["bg"])
+    except Exception:
+        pass
 
 
 def headline(dogs_, d_ind, d_us):

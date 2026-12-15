@@ -679,3 +679,60 @@ print("  ok   clearing the stored list re-arms the account")
 st += 1
 
 print("all %d stored-mute checks pass" % st)
+
+# =============================================================================
+# the master sound switch
+#
+# Silencing the device must not disarm the watchdog: banners, the event log
+# and every rule keep working. Only the speaker goes quiet.
+# =============================================================================
+print("\n=== master sound switch ===")
+
+_sd = _tf.mkdtemp()
+io.open(_os.path.join(_sd, "main.py"), "w").write("")
+_ssrc = io.open(_os.path.join(ROOT, "app", "settings.py"), encoding="utf-8").read()
+_ssrc = _ssrc.replace('for b in ("/flash", ""):', 'for b in (%r,):' % _sd)
+_ssrc = _ssrc[:_ssrc.index("# ----------------------------------------------"
+                           "-------------------------------\n# the screen")]
+_ssrc = _ssrc.replace("import M5\n", "").replace("from app import ui\n", "")
+set_ns = {}
+exec(compile(_ssrc, "settings", "exec"), set_ns)
+
+sw = 0
+assert set_ns["sound_on"]() is True, "sound should default to on"
+assert set_ns["volume_scale"]() == 1.0
+print("  ok   defaults: sound on, full volume")
+sw += 1
+
+set_ns["set"]("sound", False)
+set_ns["_cache"] = None
+assert set_ns["sound_on"]() is False, "sound off did not persist"
+print("  ok   sound off persists across a re-read")
+sw += 1
+
+set_ns["set"]("sound", True)
+set_ns["set"]("volume", 50)
+set_ns["_cache"] = None
+assert set_ns["volume_scale"]() == 0.5
+print("  ok   volume 50% scales to 0.5")
+sw += 1
+
+# a corrupt file must leave the alarm audible, not silent
+io.open(set_ns["_path"](), "w").write('{"sound": fal')
+set_ns["_cache"] = None
+assert set_ns["sound_on"]() is True, \
+    "a corrupt settings file must not silence the alarm"
+print("  ok   corrupt settings file -> sound stays ON")
+sw += 1
+
+# silencing must not stop anything firing
+_fake.names = lambda market: []
+d = _dog()
+NOW[0] = "10:30:00"
+d.update(MUTE_DATA, True, 0)
+assert d.firing.get("START"), "the watchdog stopped firing"
+assert d.banner()[0], "the banner went away"
+print("  ok   rules and banner unaffected by the sound switch")
+sw += 1
+
+print("all %d sound-switch checks pass" % sw)

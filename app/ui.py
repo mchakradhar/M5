@@ -429,6 +429,16 @@ def beep(freq=2000, ms=90, vol=60):
     The wait is bounded and the tone is stopped explicitly, so a build whose
     tone() ignores its duration cannot leave the speaker running."""
     global _spk_vol
+    # the master switch, read per beep so turning it off is immediate
+    try:
+        from app import settings
+        if not settings.sound_on():
+            return False
+        vol = int(vol * settings.volume_scale())
+        if vol <= 0:
+            return False
+    except Exception:
+        pass            # unreadable settings must never silence the alarm
     if _spk_state is None:
         speaker_init()
     if not _spk_state:
