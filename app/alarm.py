@@ -135,6 +135,17 @@ def is_muted(name, cfg):
     return _norm(name) in muted_names(cfg)
 
 
+def effective_mutes(market, cfg):
+    """Everything muted for this market: config.py plus the touchscreen."""
+    out = muted_names(cfg)
+    try:
+        from app import mute
+        out = out | set(_norm(n) for n in mute.names(market))
+    except Exception:
+        pass
+    return out
+
+
 def _hms(data):
     """HH:MM:SS from the server's clock, or None."""
     s = str((data or {}).get("current_time_str", ""))
@@ -417,7 +428,7 @@ class Watchdog:
             gap = time.ticks_diff(now_ms, self.last_good_ms) // 1000
             self.link_bad = gap >= cfg.get("nolink_seconds", 180)
 
-        hits = evaluate(data, cfg) if ok else {}
+        hits = evaluate(data, self._effective(cfg)) if ok else {}
 
         # NOLINK runs off the device clock, not the server's
         if self.link_bad:
@@ -496,6 +507,22 @@ class Watchdog:
         if fresh:
             self.had_any = True
         self.firing = fresh
+
+    def _effective(self, cfg):
+        """config.py's mute list plus whatever was set on the touchscreen.
+
+        Merged per poll rather than at construction so a mute applies on the
+        next cycle instead of needing a restart."""
+        try:
+            from app import mute
+            stored = mute.names(self.market)
+        except Exception:
+            stored = ()
+        if not stored:
+            return cfg
+        merged = dict(cfg)
+        merged["mute_accounts"] = list(cfg.get("mute_accounts") or ()) + list(stored)
+        return merged
 
     def _link_gap(self, now_ms):
         if self.last_good_ms is None:

@@ -582,8 +582,12 @@ def draw_card(a, x, y, w, h):
     draw_card_detail(a, x, py + 6, w, bot)
 
 
+_card_rects = []          # [(x, y, w, h, account)] from the last render
+
+
 def draw_cards(d, y, bottom):
     C = ui.C
+    del _card_rects[:]
     pad, gap = 12, 10
     accounts = (d or {}).get("accounts", []) or []
     avail_h = bottom - y
@@ -607,6 +611,7 @@ def draw_cards(d, y, bottom):
     for i, a in enumerate(accounts):
         cx = pad + (i % cols) * (cw + gap)
         cy = y + (i // cols) * (ch + gap)
+        _card_rects.append((cx, cy, cw, ch, a))
         try:
             draw_card(a, cx, cy, cw, ch)
         except Exception as e:
@@ -832,7 +837,7 @@ _MUTED = set()
 
 
 def muted(a):
-    """Is this account muted in the alarm config?
+    """Is this account muted?
 
     Shown on screen deliberately: an account quietly excluded from the
     watchdog is one you stop thinking about, and then stop noticing when it
@@ -842,6 +847,82 @@ def muted(a):
         return alarm._norm(a.get("name", "")) in _MUTED
     except Exception:
         return False
+
+
+def refresh_mutes(market):
+    """Re-read the mute set. Called at entry and after a change."""
+    global _MUTED
+    try:
+        from app import alarm
+        _MUTED = alarm.effective_mutes(market, alarm.cfg_for(market, config))
+    except Exception:
+        _MUTED = set()
+    return _MUTED
+
+
+def ask_mute(a, market):
+    """Confirm, then mute or unmute one account.
+
+    A tap alone will not do it: a stray touch silently removing an account
+    from the watchdog is a worse failure than one extra tap."""
+    C = ui.C
+    name = str(a.get("name", "?"))
+    on = muted(a)
+    sm = small()
+    w = min(ui.W - 20, 420 if sm else 760)
+    h = 150 if sm else 260
+    x = (ui.W - w) // 2
+    y = (ui.H - h) // 2
+
+    ui.rrect_fill(x, y, w, h, 10, C["panel"])
+    ui.rrect_line(x, y, w, h, 10, C["accent"])
+
+    pad = 12 if sm else 28
+    ui.font(12 if sm else 24)
+    ui.text("ARM ALARMS FOR" if on else "MUTE FROM ALARMS",
+            x + pad, y + pad, C["faint"], C["panel"])
+    ui.font(18 if sm else 40)
+    ui.text(ui.clip(name, w - 2 * pad), x + pad, y + pad + (16 if sm else 36),
+            C["text"], C["panel"])
+    ui.font(9 if sm else 18)
+    ui.text(ui.clip("it stays on screen either way" if not on
+                    else "it will raise alarms again", w - 2 * pad),
+            x + pad, y + pad + (40 if sm else 92), C["muted"], C["panel"])
+
+    bh = 36 if sm else 64
+    bw = (w - 3 * pad) // 2
+    by = y + h - bh - pad
+    yes = (x + pad, by, bw, bh)
+    no = (x + pad * 2 + bw, by, bw, bh)
+    col = C["ok"] if on else C["deesc"]
+    ui.rrect_line(yes[0], yes[1], bw, bh, 6, col)
+    ui.rrect_line(no[0], no[1], bw, bh, 6, C["line"])
+    ui.font(12 if sm else 24)
+    ui.text_center("ARM" if on else "MUTE", yes[0] + bw // 2,
+                   by + (bh - ui.fh()) // 2, col, C["panel"])
+    ui.text_center("CANCEL", no[0] + bw // 2, by + (bh - ui.fh()) // 2,
+                   C["muted"], C["panel"])
+
+    touch = ui.Touch()
+    t0 = time.ticks_ms()
+    while time.ticks_diff(time.ticks_ms(), t0) < 20000:   # auto-cancel
+        M5.update()
+        tap = touch.poll()
+        if tap:
+            ui.wake(_touch_seconds())
+            if ui.hit(tap, yes[0], yes[1], bw, bh):
+                try:
+                    from app import mute
+                    mute.set_muted(market, name, not on)
+                except Exception as e:
+                    print("[mute] failed:", e)
+                refresh_mutes(market)
+                return True
+            if (ui.hit(tap, no[0], no[1], bw, bh)
+                    or not ui.hit(tap, x, y, w, h)):
+                return True            # cancel, and a tap outside cancels too
+        time.sleep_ms(50)
+    return True
 
 
 def _should_hand_over(market):
@@ -896,16 +977,15 @@ def run(cfg=None, market="india"):
     the watchdog keeps running whichever screen is in front."""
     global _last_sig_key, _MUTED
     cfg = cfg or config.INDIA
-    try:
-        from app import alarm
-        _MUTED = alarm.muted_names(alarm.cfg_for(market, config))
-        if _MUTED:
-            print("[alarm] muted on %s: %s" % (market, ", ".join(sorted(_MUTED))))
+    refresh_mutes(market)
+    if _MUTED:
+        print("[alarm] muted on %s: %s" % (market, ", ".join(sorted(_MUTED))))
+        try:
             from app import alog
             alog.event("muted", market=market, names=sorted(_MUTED),
                        note="excluded from the watchdog; still shown on screen")
-    except Exception:
-        _MUTED = set()
+        except Exception:
+            pass
     touch = ui.Touch()
     ui.fill_screen(ui.C["bg"])
     ui.splash(TITLE, ui.C["muted"], "loading...")
@@ -930,7 +1010,15 @@ def run(cfg=None, market="india"):
             elif ui.hit(tap, 0, 0, ui.W, 58):  # header -> home
                 return "home"
             else:
-                watch.tick(config, focus=market, force=market)
+                hit = None
+                for cx, cy, cw, ch, acc in _card_rects:
+                    if ui.hit(tap, cx, cy, cw, ch):
+                        hit = acc
+                        break
+                if hit is not None:
+                    ask_mute(hit, market)
+                else:
+                    watch.tick(config, focus=market, force=market)
                 forced = True
 
         # installs and resets if a new release is out; never returns then

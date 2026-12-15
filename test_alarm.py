@@ -596,3 +596,86 @@ print("  ok   SIGNALS still fires with every account muted")
 mut += 1
 
 print("all %d mute checks pass" % mut)
+
+# =============================================================================
+# the stored mute list -- set from the touchscreen, merged at poll time
+#
+# config.py never ships over the air, so a mute that lives only there needs a
+# USB cable. These checks cover the on-device store that replaces that.
+# =============================================================================
+print("\n=== stored mutes (/flash/mute.json) ===")
+
+import os as _os
+import tempfile as _tf
+
+_d = _tf.mkdtemp()
+io.open(_os.path.join(_d, "main.py"), "w").write("")
+_msrc = io.open(_os.path.join(ROOT, "app", "mute.py"), encoding="utf-8").read()
+_msrc = _msrc.replace('for b in ("/flash", ""):', 'for b in (%r,):' % _d)
+mute_ns = {}
+exec(compile(_msrc, "mute", "exec"), mute_ns)
+
+st = 0
+assert mute_ns["names"]("india") == [], "a missing file should mute nothing"
+print("  ok   no file -> nothing muted")
+st += 1
+
+mute_ns["set_muted"]("india", "lakshmi (dhan)", True)
+mute_ns["_cache"] = None                       # force a re-read from disk
+assert mute_ns["names"]("india") == ["lakshmi (dhan)"], mute_ns["names"]("india")
+assert mute_ns["names"]("us") == [], "muting India must not touch US"
+print("  ok   mute survives a re-read, and is per market")
+st += 1
+
+assert mute_ns["is_muted"]("india", "LAKSHMI  (Dhan)"), "case/spacing"
+print("  ok   is_muted tolerates case and spacing")
+st += 1
+
+mute_ns["set_muted"]("india", "lakshmi (dhan)", False)
+mute_ns["_cache"] = None
+assert mute_ns["names"]("india") == [], "unmute left it in the file"
+print("  ok   unmute removes it")
+st += 1
+
+# a truncated file (reset mid-write) must not stop the alarm
+io.open(mute_ns["_path"](), "w").write('{"india": ["lak')
+mute_ns["_cache"] = None
+assert mute_ns["names"]("india") == [], "a corrupt file should read as empty"
+print("  ok   corrupt file reads as empty rather than raising")
+st += 1
+
+# toggle round-trips
+io.open(mute_ns["_path"](), "w").write("{}")
+mute_ns["_cache"] = None
+assert mute_ns["toggle"]("india", "chakri") is True
+assert mute_ns["toggle"]("india", "chakri") is False
+print("  ok   toggle round-trips")
+st += 1
+
+# and the watchdog honours it without rebuilding its config
+import sys as _sys
+import types as _types
+_fake = _types.ModuleType("app.mute")
+_fake.names = lambda market: ["lakshmi (dhan)"] if market == "india" else []
+_app = _sys.modules.get("app") or _types.ModuleType("app")
+_app.mute = _fake
+_sys.modules["app"] = _app
+_sys.modules["app.mute"] = _fake
+
+d = _dog()                      # config.py mutes nothing
+NOW[0] = "10:30:00"
+d.update(MUTE_DATA, True, 0)
+assert d.firing.get("START") == ["chakri (dhan)"], \
+    "stored mute ignored: %s" % d.firing
+print("  ok   watchdog honours the stored list with an empty config list")
+st += 1
+
+_fake.names = lambda market: []
+d = _dog()
+d.update(MUTE_DATA, True, 0)
+assert sorted(d.firing.get("START", [])) == ["chakri (dhan)", "lakshmi (dhan)"], \
+    "unmuting on screen did not re-arm: %s" % d.firing
+print("  ok   clearing the stored list re-arms the account")
+st += 1
+
+print("all %d stored-mute checks pass" % st)

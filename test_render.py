@@ -380,4 +380,46 @@ for W, H, label, hb_top in ((320, 240, "CoreS3", 28), (1280, 720, "Tab5", 58)):
     print("  %-8s banner %d px, message fits in %d px beside the hint"
           % (label, h, room))
 
-print("\nchooser, splash and banner verified at every size")
+# =========================================================================
+# the mute confirmation dialog has to fit on both screens
+# =========================================================================
+print("\nmute dialog")
+for W, H, label in ((320, 240, "CoreS3"), (1280, 720, "Tab5")):
+    FakeUI.W, FakeUI.H = W, H
+    dns = {'ui': FakeUI(), 'time': __import__('time'),
+           'config': types.SimpleNamespace(DISPLAY={}),
+           'net': types.SimpleNamespace(), 'updater': types.SimpleNamespace(),
+           'watch': types.SimpleNamespace(), 'M5': types.SimpleNamespace(),
+           'machine': types.SimpleNamespace()}
+    exec(compile(body, 'india', 'exec'), dns)
+    # draw the dialog only: Touch would block, so stop before the wait loop
+    src = io.open(os.path.join(ROOT, 'app', 'india.py'), encoding='utf-8').read()
+    chunk = src[src.index('def ask_mute('):src.index('    touch = ui.Touch()')]
+    chunk += "    return (x, y, w, h, yes, no)\n"
+    dns['muted'] = lambda a: False
+    dns['small'] = lambda: FakeUI.W < 640
+    dns['_touch_seconds'] = lambda: 20
+    exec(compile(chunk, 'ask_mute', 'exec'), dns)
+
+    for acct, what in (({"name": "lakshmi (dhan)"}, "mute"),
+                       ({"name": "a-really-long-account-name (zerodha)"},
+                        "long name")):
+        painted.clear()
+        x, y, w, h, yes, no = dns['ask_mute'](acct, "india")
+        out = [p for p in painted
+               if p[1] < -1 or p[2] < -1
+               or p[1] + p[3] > W + 1 or p[2] + p[4] > H + 1]
+        assert not out, "%s: dialog off-screen: %s" % (label, out[:2])
+        inside = [p for p in painted
+                  if p[1] >= x - 1 and p[2] >= y - 1
+                  and p[1] + p[3] <= x + w + 1 and p[2] + p[4] <= y + h + 1]
+        assert len(inside) == len(painted), \
+            "%s: dialog content outside its own panel" % label
+        for bx, by, bw, bh in (yes, no):
+            assert bw >= 60 and bh >= 30, \
+                "%s: button %dx%d is too small to hit" % (label, bw, bh)
+            assert by + bh <= y + h, "%s: button below the panel" % label
+    print("  %-8s dialog %dx%d at (%d,%d), buttons %dx%d"
+          % (label, w, h, x, y, yes[2], yes[3]))
+
+print("\nchooser, splash, banner and mute dialog verified at every size")

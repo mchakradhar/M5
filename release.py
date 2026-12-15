@@ -33,7 +33,7 @@ BUNDLE = os.path.join(ROOT, "bundle.json")
 # reason they live together.
 SHARED = ("ota.py", "wifi_setup.py",
           "app/__init__.py", "app/ui.py", "app/net.py", "app/book.py",
-          "app/alarm.py", "app/watch.py", "app/updater.py", "app/alog.py")
+          "app/alarm.py", "app/watch.py", "app/updater.py", "app/alog.py", "app/mute.py")
 
 DEVICES = {
     # the Tab5 keeps the original file names so it goes on updating untouched
